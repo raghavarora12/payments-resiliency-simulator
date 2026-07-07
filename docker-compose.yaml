@@ -102,9 +102,11 @@ services:
     ports:
       - "${KAFKA_PORT:-9092}:9092" # host-exposed for local debugging; app services connect via the "kafka" DNS name instead
     healthcheck:
-      # A plain TCP connect check rather than a SASL-aware client call - confirms the broker is
-      # accepting connections without needing a temporary SASL client-config file just for this.
-      test: ["CMD-SHELL", "exec 3<>/dev/tcp/localhost/9092"]
+      # A plain TCP connect check (nc) rather than a SASL-aware client call - confirms the broker
+      # is accepting connections without needing a temporary SASL client-config file just for
+      # this. Not /dev/tcp: CMD-SHELL runs via /bin/sh (dash in this image), which lacks that
+      # bash-only redirection - nc is available and portable across both.
+      test: ["CMD-SHELL", "nc -z localhost 9092"]
       interval: 5s
       timeout: 5s
       retries: 15 # KRaft startup is slower than Postgres/Redis - more retries, not a longer interval
