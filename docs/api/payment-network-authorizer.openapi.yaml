@@ -1,0 +1,176 @@
+openapi: 3.0.3
+info:
+  title: payment-network-authorizer (internal API)
+  description: >
+    Internal REST contract between merchant-api and payment-network-authorizer (see /SPEC.md).
+    Not reachable through the router - callable only from other services on the Docker-internal
+    network. Simulates a payment network's authorization processor: a synchronous check against a
+    mocked external auth network, guarded by its own Resilience4j circuit breaker, distinct from
+    merchant-api's client-side breaker for this same call.
+
+    Chaos-injection admin endpoints (`/admin/chaos/fail-auth`, `/admin/chaos/restore-auth`) are
+    bound to this service's Spring Boot management port, not the business port this spec
+    describes, and are intentionally not documented here as part of the business contract.
+  version: "1.0.0"
+servers:
+  - url: http://payment-network-authorizer:8090
+    description: Docker-internal network only (PLAN.md D2/D14)
+tags:
+  - name: authorization
+    description: Internal authorization contract consumed by merchant-api
+
+paths:
+  /internal/authorize:
+    post:
+      tags: [authorization]
+      operationId: authorize
+      summary: Request (or replay) a synchronous authorization decision
+      description: >
+        If `requestId` already has a stored `authorization_result` row, that stored result is
+        returned directly - the mock auth network is not re-invoked and no new outbox row is
+        written (idempotent replay, PLAN.md Phase 5). Otherwise, in one transaction, persists the
+        result plus an outbox row (APPROVED only - PaymentDeclined is terminal and never
+        published), then responds. A polling `OutboxPublisher` later drains unpublished rows onto
+        the region's Kafka topic - see payment-authorized.schema.json for that event's shape.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuthorizeRequest'
+      responses:
+        '200':
+          description: Authorization decision (APPROVED or DECLINED), whether freshly computed or replayed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthorizeResponse' }
+        '400':
+          description: Request body failed validation.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '503':
+          description: >
+            The authorization store (`authorizer_db`) is unavailable after retrying transient
+            reconnects, or the mock auth network's circuit breaker is open.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+
+  /internal/authorize/{requestId}:
+    get:
+      tags: [authorization]
+      operationId: getAuthorization
+      summary: Fetch a previously stored authorization result
+      description: >
+        Backs merchant-api's `GET /payments/{id}` proxy (PLAN.md D12) - merchant-api has no
+        relational store of its own, so it looks up the original result here by the same
+        `requestId` that was sent to `POST /internal/authorize`. Read-only: never invokes the
+        mock auth network and never writes an outbox row.
+      parameters:
+        - name: requestId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/RequestIdValue'
+      responses:
+        '200':
+          description: The stored authorization result.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthorizeResponse' }
+        '400':
+          description: "`requestId` is not a well-formed UUID."
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '404':
+          description: No `authorization_result` row exists for that idempotency key.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '503':
+          description: The authorization store (`authorizer_db`) is unavailable.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+
+components:
+  schemas:
+    RequestIdValue:
+      type: string
+      format: uuid
+      example: "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+
+    Region:
+      type: string
+      enum: [region-a, region-b]
+      description: Originating merchant-api region (PLAN.md D14 naming) - determines which Kafka topic the resulting event, if any, is published to.
+
+    AuthorizationStatus:
+      type: string
+      enum: [APPROVED, DECLINED]
+
+    AuthorizeRequest:
+      type: object
+      additionalProperties: false
+      required: [amount, cardToken, requestId, region, correlationId]
+      properties:
+        amount:
+          type: number
+          format: double
+          minimum: 0
+          exclusiveMinimum: false
+          example: 49.99
+        cardToken:
+          type: string
+          minLength: 1
+          description: Synthetic card token, never a real PAN. Masked to its last 4 characters in all logs.
+          example: "tok_synthetic_4242424242424242"
+        requestId:
+          allOf: [{ $ref: '#/components/schemas/RequestIdValue' }]
+          description: Forwarded verbatim from merchant-api's Idempotency-Key header; unique-indexed on authorization_result.
+        region:
+          $ref: '#/components/schemas/Region'
+        correlationId:
+          type: string
+          format: uuid
+          description: End-to-end tracing id, also stamped as a Kafka message header on the resulting PaymentAuthorized event.
+
+    AuthorizeResponse:
+      type: object
+      required: [result, timestamp]
+      properties:
+        result:
+          $ref: '#/components/schemas/AuthorizationStatus'
+        reason:
+          type: string
+          nullable: true
+          description: Set when result is DECLINED (e.g. MOCK_NETWORK_DECLINED); null on approval.
+        timestamp:
+          type: string
+          format: date-time
+
+    ErrorResponse:
+      type: object
+      description: >
+        Generic, client-safe error body - full exception detail is logged server-side only, same
+        rule as merchant-api (CLAUDE.md).
+      required: [code, message, timestamp]
+      properties:
+        code:
+          type: string
+          enum:
+            - VALIDATION_FAILED
+            - AUTHORIZATION_STORE_UNAVAILABLE
+            - PAYMENT_NOT_FOUND
+            - INTERNAL_ERROR
+        message:
+          type: string
+        correlationId:
+          type: string
+          format: uuid
+          nullable: true
+        timestamp:
+          type: string
+          format: date-time

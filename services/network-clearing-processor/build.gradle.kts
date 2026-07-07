@@ -14,7 +14,10 @@ dependencies {
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testImplementation("org.springframework.kafka:spring-kafka-test")
     testImplementation("org.springframework.boot:spring-boot-testcontainers")
-    testImplementation("org.testcontainers:junit-jupiter")
-    testImplementation("org.testcontainers:postgresql")
-    testImplementation("org.testcontainers:kafka")
+    // Testcontainers 2.x renamed its extension modules with a testcontainers- prefix (these were
+    // org.testcontainers:{junit-jupiter,postgresql,kafka} pre-2.0) - Spring Boot 4.0.7's BOM
+    // already tracks 2.0.5.
+    testImplementation("org.testcontainers:testcontainers-junit-jupiter")
+    testImplementation("org.testcontainers:testcontainers-postgresql")
+    testImplementation("org.testcontainers:testcontainers-kafka")
 }

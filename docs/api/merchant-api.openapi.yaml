@@ -1,0 +1,266 @@
+openapi: 3.0.3
+info:
+  title: merchant-api
+  description: >
+    Merchant-facing entry point for the Payments Resiliency Simulator (see /SPEC.md). Accepts a
+    payment, checks idempotency against Redis, then synchronously delegates authorization to
+    payment-network-authorizer over an internal REST call (see payment-network-authorizer.openapi.yaml).
+    The authorization result (approved/declined) is relayed straight back to the caller - there is
+    no polling or webhook step.
+
+    Authentication/authorization for this demo API is explicitly out of scope (see /SPEC.md,
+    "Explicitly out of scope"). As a direct consequence, any caller who obtains another caller's
+    Request-Id can retrieve that payment's result - see ADR-0003 for why the UUID-format
+    requirement on the header is a cheap mitigation, not a substitute for real per-caller scoping.
+  version: "1.0.0"
+servers:
+  - url: http://localhost:8080
+    description: Local Docker Compose, via the router (port per PLAN.md D2)
+tags:
+  - name: payments
+    description: Public payments API
+
+paths:
+  /payments:
+    post:
+      tags: [payments]
+      operationId: createPayment
+      summary: Submit a payment for synchronous authorization
+      description: >
+        Validates the request, checks the Request-Id against Redis (PLAN.md D8), and - on a
+        cache miss - calls payment-network-authorizer synchronously. Returns the authorization
+        result directly; this is not an accept-and-poll endpoint. Replaying the same
+        Request-Id with the same body returns the original cached result; replaying it with a
+        different body is a 409.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/CorrelationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PaymentRequest'
+      responses:
+        '200':
+          description: >
+            Authorization completed synchronously. Check `status` in the body for the outcome -
+            both APPROVED and DECLINED are 200s, since the request itself was processed
+            successfully; only infrastructure/validation failures use non-2xx codes.
+          headers:
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationIdHeader'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentResponse'
+              examples:
+                approved:
+                  value:
+                    paymentId: "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+                    status: APPROVED
+                    reason: null
+                    timestamp: "2026-07-07T12:00:00Z"
+                    correlationId: "9c858901-8a57-4791-81fe-4c455b099bc9"
+                declined:
+                  value:
+                    paymentId: "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+                    status: DECLINED
+                    reason: "MOCK_NETWORK_DECLINED"
+                    timestamp: "2026-07-07T12:00:00Z"
+                    correlationId: "9c858901-8a57-4791-81fe-4c455b099bc9"
+        '400':
+          description: Request body failed validation, or Request-Id is missing/not a well-formed UUID.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '409':
+          description: Request-Id was already used with a different amount/cardToken.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '429':
+          description: Rejected by the rate limiter guarding this endpoint.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '502':
+          description: payment-network-authorizer returned an unexpected error.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '503':
+          description: >
+            Redis (idempotency store) is unreachable and the request was failed closed (PLAN.md
+            D15), or payment-network-authorizer's circuit breaker is open.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '504':
+          description: The call to payment-network-authorizer exceeded its time budget.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+
+  /payments/{id}:
+    get:
+      tags: [payments]
+      operationId: getPayment
+      summary: Look up a previously authorized/declined payment
+      description: >
+        merchant-api holds no relational state of its own beyond the Redis idempotency cache, so
+        this proxies to payment-network-authorizer's stored result (PLAN.md D12). `id` is the
+        original Request-Id used on the `POST /payments` call.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The Request-Id of the original `POST /payments` request.
+          schema:
+            $ref: '#/components/schemas/RequestIdValue'
+        - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        '200':
+          description: The stored authorization result.
+          headers:
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationIdHeader'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaymentResponse' }
+        '400':
+          description: "`id` is not a well-formed UUID."
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '404':
+          description: No payment found for that id.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '429':
+          description: Rejected by the rate limiter guarding this endpoint.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '502':
+          description: payment-network-authorizer returned an unexpected error.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '503':
+          description: payment-network-authorizer is unreachable (circuit open).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '504':
+          description: The call to payment-network-authorizer exceeded its time budget.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+
+components:
+  parameters:
+    RequestId:
+      name: Request-Id
+      in: header
+      required: true
+      description: >
+        Caller-generated UUID identifying this payment attempt. Same key + same body -> the
+        original cached result is returned. Same key + different body -> 409. See ADR-0003.
+      schema:
+        $ref: '#/components/schemas/RequestIdValue'
+    CorrelationId:
+      name: X-Correlation-Id
+      in: header
+      required: false
+      description: >
+        Optional caller-supplied correlation id for end-to-end tracing across all three services.
+        If omitted, merchant-api generates one and echoes it back on the response header.
+      schema:
+        type: string
+        format: uuid
+
+  headers:
+    CorrelationIdHeader:
+      description: The correlation id for this request (caller-supplied or generated).
+      schema:
+        type: string
+        format: uuid
+
+  schemas:
+    RequestIdValue:
+      type: string
+      format: uuid
+      pattern: '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+      example: "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+
+    AuthorizationStatus:
+      type: string
+      enum: [APPROVED, DECLINED]
+
+    PaymentRequest:
+      type: object
+      additionalProperties: false
+      required: [amount, cardToken]
+      properties:
+        amount:
+          type: number
+          format: double
+          minimum: 0
+          exclusiveMinimum: true
+          description: Positive decimal amount. No currency field - see ADR-0003's scope note; the demo assumes a single implicit currency.
+          example: 49.99
+        cardToken:
+          type: string
+          minLength: 1
+          description: Synthetic card token, never a real PAN. Masked to its last 4 characters in all logs.
+          example: "tok_synthetic_4242424242424242"
+
+    PaymentResponse:
+      type: object
+      required: [paymentId, status, timestamp]
+      properties:
+        paymentId:
+          allOf: [{ $ref: '#/components/schemas/RequestIdValue' }]
+          description: Equal to the Request-Id used to create the payment; doubles as the id for GET /payments/{id}.
+        status:
+          $ref: '#/components/schemas/AuthorizationStatus'
+        reason:
+          type: string
+          nullable: true
+          description: Set when status is DECLINED (e.g. MOCK_NETWORK_DECLINED); null on approval.
+        timestamp:
+          type: string
+          format: date-time
+        correlationId:
+          type: string
+          format: uuid
+
+    ErrorResponse:
+      type: object
+      description: >
+        Generic, client-safe error body. Never contains a stack trace, SQL error, or internal
+        class name - those are logged server-side only (see CLAUDE.md's error-handling standard).
+      required: [code, message, timestamp]
+      properties:
+        code:
+          type: string
+          enum:
+            - VALIDATION_FAILED
+            - IDEMPOTENCY_CONFLICT
+            - IDEMPOTENCY_STORE_UNAVAILABLE
+            - AUTHORIZATION_TIMEOUT
+            - AUTHORIZATION_UNAVAILABLE
+            - PAYMENT_NOT_FOUND
+            - RATE_LIMITED
+            - INTERNAL_ERROR
+        message:
+          type: string
+        correlationId:
+          type: string
+          format: uuid
+          nullable: true
+        timestamp:
+          type: string
+          format: date-time

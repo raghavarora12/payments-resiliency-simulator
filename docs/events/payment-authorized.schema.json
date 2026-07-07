@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/raghavarora12/payments-resiliency-simulator/docs/events/payment-authorized.schema.json",
+  "title": "PaymentAuthorized",
+  "description": "Published by payment-network-authorizer's OutboxPublisher to the originating region's Kafka topic (payment-authorized.region-a / payment-authorized.region-b, see PLAN.md D3) after an APPROVED authorization is durably persisted. PaymentDeclined is terminal and is never published (SPEC.md) - this schema only ever describes an approval. JSON Schema was chosen over Avro to avoid a schema-registry container for a demo (see ADR-0005). Deliberately excludes cardToken: the settlement pipeline downstream of this event has no need for card-token-like data, so it is not propagated further than necessary. Versioning approach: schemaVersion is bumped only for breaking changes (field removal, type change, renamed field); new optional fields may be added without a version bump, and consumers must ignore unrecognized fields (additionalProperties: true) to remain forward-compatible.",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "eventType",
+    "eventId",
+    "requestId",
+    "correlationId",
+    "region",
+    "amount",
+    "authorizedAt"
+  ],
+  "additionalProperties": true,
+  "properties": {
+    "schemaVersion": {
+      "type": "integer",
+      "const": 1,
+      "description": "Bumped only on breaking changes to this schema."
+    },
+    "eventType": {
+      "type": "string",
+      "const": "PaymentAuthorized",
+      "description": "Self-describing event type, included even though this is currently the only event type published on these topics."
+    },
+    "eventId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Unique id of this outbox row/event - distinct from requestId, usable by consumers as a Kafka-level dedup key."
+    },
+    "requestId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "The payment's idempotency key, unique-indexed on payment-network-authorizer's authorization_result table; doubles as merchant-api's payment id (PLAN.md D12)."
+    },
+    "correlationId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "End-to-end tracing id, propagated from merchant-api through the synchronous authorize call. Mirrored as a Kafka message header (see ADR-0005) so network-clearing-processor can read it without deserializing the value first; carried in the payload too so it survives even if a consumer only inspects the value."
+    },
+    "region": {
+      "type": "string",
+      "enum": ["region-a", "region-b"],
+      "description": "Originating merchant-api region; determines which region's Kafka topic this event is published to (PLAN.md D14)."
+    },
+    "amount": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "description": "Positive decimal amount. No currency field - the demo assumes a single implicit currency (see merchant-api.openapi.yaml)."
+    },
+    "authorizedAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Timestamp of the authorization decision, equal to AuthorizeResponse.timestamp at the time it was persisted."
+    }
+  }
+}

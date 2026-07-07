@@ -25,6 +25,7 @@ build/
 *.iml
 *.ipr
 *.iws
+bin/
 
 # Logs
 logs
@@ -169,3 +170,6 @@ dist
 vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
 .vite/
+
+# My custom exemptions
+review.md

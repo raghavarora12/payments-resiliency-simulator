@@ -9,7 +9,13 @@
 # Resilience4j, and the Spring Cloud BOM version used to pull in spring-cloud-starter-vault-config.
 
 [versions]
-springBoot = "4.1.0"
+# Pinned to 4.0.7, not the newer 4.1.0, because spring-cloud-dependencies:2025.1.2 (the latest
+# release train on Maven Central as of this writing) manages spring-boot.version=4.0.7 itself -
+# Spring Cloud hasn't cut a train against Boot 4.1.x yet. Mixing 4.1.0 here with a BOM that expects
+# 4.0.7 produced two different spring-boot-starter versions on the same classpath and corrupted
+# io.spring.dependency-management's merged property resolution (e.g. org.testcontainers:junit-jupiter
+# resolving to an empty version). Revisit once Spring Cloud publishes a 4.1.x-compatible train.
+springBoot = "4.0.7"
 springDependencyManagement = "1.1.7"
 springCloud = "2025.1.2"
 resilience4j = "2.4.0"

@@ -1,5 +1,11 @@
-# Placeholder config for Phase 2 scaffolding - real Postgres/Kafka/Vault wiring lands in Phase 5
-# once docker-compose.yaml (Phase 8) provides real hosts, ports, and credentials.
+# Placeholder config for Phase 2 scaffolding - real Postgres/Kafka/Vault wiring lands in Phase 6
+# once docker-compose.yaml (Phase 9) provides real hosts, ports, and credentials.
 spring:
   application:
     name: network-clearing-processor
+  cloud:
+    vault:
+      # spring-cloud-starter-vault-config is on the classpath already (Phase 2, for Phase 12's
+      # real wiring) but without a token/address configured it fails fast at startup trying to
+      # authenticate - disabled until Phase 12 actually wires up Vault.
+      enabled: false

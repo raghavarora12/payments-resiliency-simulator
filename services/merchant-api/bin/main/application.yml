@@ -1,5 +1,74 @@
-# Placeholder config for Phase 2 scaffolding - real Redis/Vault/authorizer-URL wiring lands in
-# Phase 3 once docker-compose.yaml (Phase 8) provides real hosts, ports, and credentials.
+# Real Vault-sourced Redis credentials and Docker Compose service names land in Phase 12/9 - the
+# defaults below (localhost, no password) are what you get running this service directly against
+# a local `docker run redis` for development, per PLAN.md D2's port numbers.
 spring:
   application:
     name: merchant-api
+  cloud:
+    vault:
+      # spring-cloud-starter-vault-config is on the classpath already (Phase 2, for Phase 12's
+      # real wiring) but without a token/address configured it fails fast at startup trying to
+      # authenticate - disabled until Phase 12 actually wires up Vault.
+      enabled: false
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      connect-timeout: 1s
+      timeout: 2s
+
+server:
+  port: ${SERVER_PORT:8081}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        # Only health is exposed - this service has no /admin/chaos endpoints of its own (those
+        # live on payment-network-authorizer and network-clearing-processor), so there's no reason
+        # to expose more of actuator's surface than Phase 8's compose healthcheck needs.
+        include: health
+
+merchant-api:
+  # region-a/region-b per PLAN.md D14; overridden per container in docker-compose.yaml (Phase 9).
+  region: ${REGION:region-a}
+  idempotency:
+    ttl: 24h
+  authorizer:
+    base-url: ${AUTHORIZER_BASE_URL:http://localhost:8090}
+    connect-timeout: 1s
+    # This is what actually bounds a hung call - see AuthorizerClient's Javadoc for why that job
+    # isn't done by a Resilience4j @TimeLimiter here.
+    read-timeout: 2s
+
+resilience4j:
+  circuitbreaker:
+    instances:
+      authorizer:
+        sliding-window-type: COUNT_BASED
+        sliding-window-size: 10
+        minimum-number-of-calls: 5
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 10s
+        permitted-number-of-calls-in-half-open-state: 3
+        automatic-transition-from-open-to-half-open-enabled: true
+        # A 404 from GET /internal/authorize/{requestId} is a legitimate business outcome (no such
+        # payment), not an authorizer fault - it must never open the breaker or burn a retry.
+        ignore-exceptions:
+          - com.portfolio.merchantapi.exception.PaymentNotFoundException
+  retry:
+    instances:
+      authorizer:
+        max-attempts: 3
+        wait-duration: 200ms
+        enable-exponential-backoff: true
+        exponential-backoff-multiplier: 2
+        ignore-exceptions:
+          - com.portfolio.merchantapi.exception.PaymentNotFoundException
+  ratelimiter:
+    instances:
+      payments:
+        limit-for-period: 20
+        limit-refresh-period: 1s
+        timeout-duration: 0s

@@ -1,5 +1,93 @@
-# Placeholder config for Phase 2 scaffolding - real Postgres/Kafka/Vault wiring lands in Phase 4
-# once docker-compose.yaml (Phase 8) provides real hosts, ports, and credentials.
+# Real Vault wiring lands in Phase 12 once docker-compose.yaml (Phase 9) provides real hosts,
+# ports, and credentials. Postgres/Kafka defaults below (localhost, D2's ports) are what you get
+# running this service directly against a local `docker run postgres`/Kafka for development -
+# unauthenticated, since D16's SASL_PLAIN/requirepass credentials don't exist outside Phase 9's
+# compose stack either.
 spring:
   application:
     name: payment-network-authorizer
+  cloud:
+    vault:
+      # spring-cloud-starter-vault-config is on the classpath already (Phase 2, for Phase 12's
+      # real wiring) but without a token/address configured it fails fast at startup trying to
+      # authenticate - disabled until Phase 12 actually wires up Vault.
+      enabled: false
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/authorizer_db}
+    username: ${DB_USERNAME:authorizer}
+    password: ${DB_PASSWORD:authorizer}
+    hikari:
+      # Fails fast on a dead DB instead of hanging the request (Phase 5d) - this is what makes
+      # chaos.sh --fail-db surface as a clear, quick error rather than a long client-side hang
+      # (Phase 15's verification criterion), not a substitute for it.
+      connection-timeout: 3000
+  flyway:
+    enabled: true
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      # Correctness-of-intent, not a present durability gain at the demo's replication factor of
+      # 1 (ADR-0005) - still the right acks value to declare given the eventual production topology.
+      acks: all
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+    properties:
+      # D16's SASL_PLAIN credentials are sourced from Vault in the real compose stack (Phase 9/12);
+      # PLAINTEXT + an empty JAAS config is what a local, unauthenticated Kafka expects instead.
+      security.protocol: ${KAFKA_SECURITY_PROTOCOL:PLAINTEXT}
+      sasl.mechanism: PLAIN
+      sasl.jaas.config: ${KAFKA_SASL_JAAS_CONFIG:}
+
+server:
+  port: ${SERVER_PORT:8090}
+
+management:
+  # A distinct management port so /admin/chaos/* never shares the public business port (PLAN.md
+  # D7) - not exposed publicly outside the Docker-internal network.
+  server:
+    port: ${MANAGEMENT_PORT:9090}
+  endpoints:
+    web:
+      # Dropping the "/actuator" prefix (default base-path) and remapping "chaos" is what turns
+      # the ChaosEndpoint's actuator machinery into the exact PLAN.md-specified paths:
+      # POST /admin/chaos/fail-auth and POST /admin/chaos/restore-auth. Safe to do globally here
+      # since this whole server (port 9090) only ever serves actuator/admin traffic anyway.
+      base-path: /
+      path-mapping:
+        chaos: admin/chaos
+      exposure:
+        include: health, chaos
+
+payment-network-authorizer:
+  mock-auth-network:
+    min-latency: 50ms
+    max-latency: 300ms
+    # 0 by default - chaos.sh's toggle (ChaosEndpoint) is the primary demo lever for forcing
+    # failures, not this baseline rate.
+    failure-rate: 0.0
+    # A modest baseline decline rate so the demo shows both outcomes without any chaos toggled.
+    decline-rate: 0.1
+  outbox:
+    # How often OutboxPublisher polls for unpublished rows.
+    poll-interval: 1500
+    # Per-row Kafka send timeout - bounds how long a --fail-kafka outage blocks the poll loop.
+    send-timeout: 5s
+
+resilience4j:
+  circuitbreaker:
+    instances:
+      mock-auth-network:
+        sliding-window-type: COUNT_BASED
+        sliding-window-size: 10
+        minimum-number-of-calls: 5
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 10s
+        permitted-number-of-calls-in-half-open-state: 3
+        automatic-transition-from-open-to-half-open-enabled: true
+  retry:
+    instances:
+      # Short, few attempts - for a transient reconnect blip (e.g. right as Postgres restarts),
+      # not a substitute for --fail-db's fail-fast requirement (Phase 15's verification criterion).
+      authorizer-db:
+        max-attempts: 3
+        wait-duration: 100ms
