@@ -1,5 +1,8 @@
-# Placeholder config for Phase 2 scaffolding - real Postgres/Kafka/Vault wiring lands in Phase 6
-# once docker-compose.yaml (Phase 9) provides real hosts, ports, and credentials.
+# Real Vault wiring lands in Phase 12 once docker-compose.yaml (Phase 9) provides real hosts,
+# ports, and credentials. Postgres/Kafka defaults below (localhost, D2's ports) are what you get
+# running this service directly against a local `docker run postgres`/Kafka for development -
+# unauthenticated, since D16's SASL_PLAIN/requirepass credentials don't exist outside Phase 9's
+# compose stack either.
 spring:
   application:
     name: network-clearing-processor
@@ -9,3 +12,73 @@ spring:
       # real wiring) but without a token/address configured it fails fast at startup trying to
       # authenticate - disabled until Phase 12 actually wires up Vault.
       enabled: false
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/clearing_db}
+    username: ${DB_USERNAME:clearing}
+    password: ${DB_PASSWORD:clearing}
+    hikari:
+      # Fails fast on a dead DB instead of hanging - same reasoning as payment-network-authorizer's
+      # Phase 5d tuning, though here it mostly matters for GET /settlements; the Kafka listener's
+      # own pause-on-DB-outage behavior (KafkaConsumerConfig) is what SPEC.md's chaos.sh scenario
+      # actually depends on.
+      connection-timeout: 3000
+  flyway:
+    enabled: true
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      # Singleton service, single consumer group (SPEC.md) - one group reading both region topics.
+      group-id: network-clearing-processor
+      # Only matters on a brand-new consumer group (e.g. first-ever startup): read the full topic
+      # history rather than only events published from now on, so nothing already on the topic is
+      # silently skipped.
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+    properties:
+      # D16's SASL_PLAIN credentials are sourced from Vault in the real compose stack (Phase 9/12);
+      # PLAINTEXT + an empty JAAS config is what a local, unauthenticated Kafka expects instead.
+      security.protocol: ${KAFKA_SECURITY_PROTOCOL:PLAINTEXT}
+      sasl.mechanism: PLAIN
+      sasl.jaas.config: ${KAFKA_SASL_JAAS_CONFIG:}
+
+server:
+  port: ${SERVER_PORT:8091}
+
+management:
+  # A distinct management port so /admin/chaos/* never shares the public business port (PLAN.md
+  # D7) - not exposed publicly outside the Docker-internal network.
+  server:
+    port: ${MANAGEMENT_PORT:9091}
+  endpoints:
+    web:
+      base-path: /
+      path-mapping:
+        chaos: admin/chaos
+      exposure:
+        include: health, chaos
+
+network-clearing-processor:
+  mock-clearing-network:
+    min-latency: 50ms
+    max-latency: 300ms
+    # 0 by default - chaos.sh's toggle (ChaosEndpoint) is the primary demo lever for forcing
+    # failures, not this baseline rate.
+    failure-rate: 0.0
+
+resilience4j:
+  retry:
+    instances:
+      mock-clearing-network:
+        max-attempts: 4
+        wait-duration: 200ms
+        # Exponential backoff (SPEC.md: "logs show increasing backoff before success or
+        # dead-lettering"), not a fixed interval - each retry waits longer than the last.
+        enable-exponential-backoff: true
+        exponential-backoff-multiplier: 2
+      # Short, few attempts - for a transient reconnect blip (e.g. right as Postgres restarts),
+      # not a substitute for KafkaConsumerConfig's unlimited-backoff error handler, which is what
+      # actually pauses consumption during a sustained --fail-db outage.
+      clearing-db:
+        max-attempts: 3
+        wait-duration: 100ms
