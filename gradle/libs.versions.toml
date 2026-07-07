@@ -1,0 +1,29 @@
+
+# Version catalog for the payments-resiliency-simulator multi-module build.
+#
+# Deliberately minimal: most runtime dependencies (Spring MVC, Jakarta Validation, JUnit 5,
+# Mockito, Testcontainers, Flyway, the Postgres driver, spring-kafka, Lettuce/Redis) are left
+# unversioned here and instead resolved through the Spring Boot BOM (via
+# io.spring.dependency-management, applied per subproject) or the Spring Cloud BOM. Versions are
+# only pinned explicitly below for things that BOM does *not* cover: the build plugins themselves,
+# Resilience4j, and the Spring Cloud BOM version used to pull in spring-cloud-starter-vault-config.
+
+[versions]
+springBoot = "4.1.0"
+springDependencyManagement = "1.1.7"
+springCloud = "2025.1.2"
+resilience4j = "2.4.0"
+spotless = "8.8.0"
+
+[libraries]
+# Resilience4j's Spring Boot 4 integration module - annotation-driven CircuitBreaker/Retry/
+# RateLimiter/TimeLimiter, wired via auto-configuration instead of hand-rolled wrapper code.
+resilience4j-spring-boot4 = { module = "io.github.resilience4j:resilience4j-spring-boot4", version.ref = "resilience4j" }
+# Version intentionally omitted - supplied by the spring-cloud-dependencies BOM imported per
+# subproject (see root build.gradle.kts), so it stays in lockstep with the Spring Cloud release train.
+spring-cloud-starter-vault-config = { module = "org.springframework.cloud:spring-cloud-starter-vault-config" }
+
+[plugins]
+spring-boot = { id = "org.springframework.boot", version.ref = "springBoot" }
+spring-dependency-management = { id = "io.spring.dependency-management", version.ref = "springDependencyManagement" }
+spotless = { id = "com.diffplug.spotless", version.ref = "spotless" }

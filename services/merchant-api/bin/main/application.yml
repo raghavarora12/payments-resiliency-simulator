@@ -1,0 +1,5 @@
+# Placeholder config for Phase 2 scaffolding - real Redis/Vault/authorizer-URL wiring lands in
+# Phase 3 once docker-compose.yaml (Phase 8) provides real hosts, ports, and credentials.
+spring:
+  application:
+    name: merchant-api

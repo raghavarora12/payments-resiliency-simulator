@@ -1,0 +1,5 @@
+# Placeholder config for Phase 2 scaffolding - real Postgres/Kafka/Vault wiring lands in Phase 4
+# once docker-compose.yaml (Phase 8) provides real hosts, ports, and credentials.
+spring:
+  application:
+    name: payment-network-authorizer
