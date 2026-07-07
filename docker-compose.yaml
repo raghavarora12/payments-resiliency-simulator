@@ -65,16 +65,34 @@ services:
       KAFKA_PROCESS_ROLES: broker,controller # single-node KRaft, no Zookeeper (D4)
       KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
       KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
-      # The client-facing listener is SASL_PLAINTEXT (D16); CONTROLLER stays plaintext since it's
-      # purely internal KRaft consensus traffic on a single-node cluster, not client-reachable.
-      KAFKA_LISTENERS: SASL_PLAINTEXT://:9092,CONTROLLER://:9093
-      KAFKA_ADVERTISED_LISTENERS: SASL_PLAINTEXT://kafka:9092
-      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,SASL_PLAINTEXT:SASL_PLAINTEXT
+      # The client-facing listener is named CLIENT (mapped to the SASL_PLAINTEXT protocol below) -
+      # deliberately not named "SASL_PLAINTEXT" itself: the image's env-var-to-property translator
+      # converts every underscore to a dot uniformly, so a listener literally named SASL_PLAINTEXT
+      # produces the property key listener.name.sasl.plaintext... instead of the
+      # listener.name.sasl_plaintext... Kafka actually expects, silently breaking SASL entirely. The
+      # listener's *name* is just a label; SASL_PLAINTEXT as the *protocol* (via
+      # listener.security.protocol.map below) is what actually satisfies D16.
+      #
+      # A dedicated BROKER listener carries inter-broker traffic - a single-node cluster never
+      # actually uses it (there's no second broker to replicate with), but Kafka still validates
+      # inter.broker.listener.name at startup, and SASL there would require the older
+      # static-JAAS-file mechanism just to authenticate a broker to itself - not worth it for
+      # traffic that never occurs. Not published to the host, only reachable on the Docker-internal
+      # network. CONTROLLER stays plaintext too, for the same reason.
+      KAFKA_LISTENERS: CLIENT://:9092,CONTROLLER://:9093,BROKER://:9094
+      KAFKA_ADVERTISED_LISTENERS: CLIENT://kafka:9092,BROKER://kafka:9094
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,CLIENT:SASL_PLAINTEXT,BROKER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: BROKER
       KAFKA_SASL_ENABLED_MECHANISMS: PLAIN
+      # The image's own configure script hard-requires KAFKA_OPTS to be non-empty whenever it
+      # detects SASL in KAFKA_ADVERTISED_LISTENERS - a legacy check for the older JAAS-file
+      # approach, which we don't use (we use the newer inline per-listener JAAS property below
+      # instead). Any non-empty value satisfies it; this one is otherwise inert.
+      KAFKA_OPTS: -Dkafka.demo.sasl.opts.placeholder=true
       # PlainLoginModule's own required username/password (its self-identity, not meaningfully used
       # with only one broker) plus user_<name>="<password>" entries, which are the accepted
       # credentials for incoming client connections - both Spring services share one client identity.
-      KAFKA_LISTENER_NAME_SASL_PLAINTEXT_PLAIN_SASL_JAAS_CONFIG: >-
+      KAFKA_LISTENER_NAME_CLIENT_PLAIN_SASL_JAAS_CONFIG: >-
         org.apache.kafka.common.security.plain.PlainLoginModule required
         username="admin"
         password="${KAFKA_BROKER_PASSWORD}"
