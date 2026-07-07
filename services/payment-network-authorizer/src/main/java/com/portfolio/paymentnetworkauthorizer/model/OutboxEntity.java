@@ -5,7 +5,6 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
-import jakarta.persistence.Lob;
 import jakarta.persistence.Table;
 
 /**
@@ -26,8 +25,11 @@ public class OutboxEntity {
   @Column(name = "event_type", nullable = false, length = 64)
   private String eventType;
 
-  @Lob
-  @Column(nullable = false)
+  // Deliberately not @Lob: on Postgres that maps a String to a large object (OID), which the
+  // driver refuses to read outside an explicit non-autocommit transaction ("Large Objects may
+  // not be used in auto-commit mode") - a real bug PLAN.md Phase 5e's Testcontainers test caught.
+  // The migration already defines this column as plain TEXT, which a bare String maps to directly.
+  @Column(nullable = false, columnDefinition = "TEXT")
   private String payload;
 
   @Column(nullable = false, length = 16)

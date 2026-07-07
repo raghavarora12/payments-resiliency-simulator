@@ -94,28 +94,31 @@ Depends on: Phase 2, coordinated with Phase 3's client contract.
 - [x] HikariCP connection pool tuned with a reasonably short connection-timeout so a DB outage surfaces quickly rather than the request hanging - `spring.datasource.hikari.connection-timeout: 3000`
 - [x] Custom exceptions + `@ControllerAdvice` (generic client-facing errors, full details server-side only), correlation ID propagation from merchant-api's header; `cardToken` masked in all log output, same rule as Phase 3 - all landed in Phase 5a's `GlobalExceptionHandler`/`CardTokenMasker`, nothing further needed here
 
-### Phase 5e
-- [ ] Tests: mock-network/breaker unit tests, outbox-write-in-one-transaction test, idempotent-replay test (same key twice → no duplicate mock-network call), Testcontainers integration test with real Kafka and real Postgres verifying the event lands on the correct region topic with the correlation ID header set
-- [ ] Test, validate & prove the integration between `merchant-api` and `payment-network-authorizer` works via the OpenAPI spec as documented in `/docs/api`
-- [ ] `services/payment-network-authorizer/README.md`
+### Phase 5e (complete)
+- [x] mock-network/breaker unit tests, idempotent-replay test (same key twice → no duplicate mock-network call) - already satisfied by Phase 5a/5b's `MockAuthNetworkClientTest` and `AuthorizationServiceTest` (`openCircuitBreakerTranslatesToAuthorizationStoreUnavailable`, `replayedRequestReturnsTheStoredResultWithoutCallingTheMockNetworkAgain`). No new tests needed: this repo's established convention (see merchant-api's `AuthorizerClientTest` Javadoc) is deliberately *not* to unit-test the Resilience4j annotation/AOP wiring itself - that's config, proven live via `chaos.sh`, not unit-test logic
+- [x] outbox-write-in-one-transaction test - new `AuthorizationPersistenceServiceIntegrationTest` (real Postgres via Testcontainers) proves the result-plus-outbox write is genuinely atomic (a constraint violation on one row rolls back the other), which the existing mocked `AuthorizationPersistenceServiceTest` couldn't prove (it only shows both `save()` calls happen). This surfaced a real bug: `OutboxEntity.payload` was mapped `@Lob`, which on Postgres maps a `String` to a large object (OID) rather than the plain `TEXT` column the Flyway migration actually defines - Postgres refuses to read a large object outside an explicit non-autocommit transaction, which would have broken `OutboxPublisher`'s real read path in production too, not just this test. Fixed by dropping `@Lob`
+- [x] Testcontainers integration test with real Kafka and real Postgres verifying the event lands on the correct region topic with the correlation ID header set - new `OutboxKafkaIntegrationTest`, exercising the real `AuthorizationService` → `AuthorizationPersistenceService` → `OutboxPublisher` path (calls `OutboxPublisher.drain()` directly rather than racing its `@Scheduled` cadence, so the test isn't timing-dependent)
+- Root `build.gradle.kts`'s `Test` tasks now pin `maxParallelForks = 1` / `maxHeapSize = "768m"` - the two new Testcontainers-backed tests above each hold a JVM + Docker container alive concurrently, which crashed the test JVM outright (native memory allocation failure) on this resource-constrained dev machine before this was added
+- **Deferred, not skipped**: the merchant-api ↔ payment-network-authorizer live OpenAPI proof (originally scoped here) is pushed to whichever later phase first stands up the full stack (Phase 9's docker-compose, or Phase 15's definition-of-done pass), rather than repeated by hand now. Phase 5a already proved this integration live once, but against the in-memory authorizer stub since replaced in Phase 5b (Postgres) and Phase 5c (Kafka outbox) - re-proving it today would be a manual, uncommitted exercise that Phase 15's fuller pass (real chaos toggles, real Vault-sourced credentials) supersedes anyway. Nothing in Phase 6 depends on merchant-api either way - network-clearing-processor only consumes the Kafka topics the authorizer publishes to, so nothing here blocks or duplicates into Phase 6
+- [x] `services/payment-network-authorizer/README.md`
 
 ## Phase 6 — network-clearing-processor
 
 Depends on: Phase 4 (needs the real `PaymentAuthorized` topic/schema to consume).
 - [ ] Kafka consumer on both region topics (SASL_PLAIN-authenticated per D16), single consumer group (service is a singleton per SPEC)
-- [ ] Manual offset commit — only ack after a successful settlement DB write, so a DB outage naturally pauses consumption and Kafka redelivers once Postgres recovers
-- [ ] Reads the `correlation_id` Kafka message header into its own logs and into a `correlation_id` column on the settlement table, so one payment is traceable end-to-end across all three services
+- [ ] Manual offset commit — only ack after a successful settlement DB write, so a DB outage naturally pauses consumption and Kafka redelivers once Postgres recovers (record this as an ADR to be documented in Phase 11 - as it is a good point from resiliency perspective)
+- [ ] Reads the `correlation_id` Kafka message header into its own logs and into a `correlation_id` column on the settlement table, so one payment is traceable end-to-end across all three services (record this as an ADR to be documented in Phase 11 - as it is a good point from resiliency perspective)
 - [ ] `MockClearingNetworkClient` — configurable failure-injection rate
-- [ ] Resilience4j `@Retry` with exponential backoff around the mock clearing call; dead-letter via `failed` status column (D11)
+- [ ] Resilience4j `@Retry` with exponential backoff (with configurable limited number of tries) around the mock clearing call; dead-letter via `failed` status column (D11)
 - [ ] Chaos admin endpoints: `/admin/chaos/fail-clearing`, `/admin/chaos/restore-clearing`, bound to Spring Boot's management port (same isolation as Phase 4's admin endpoints)
 - [ ] PostgreSQL settlement store (`clearing_db`); `SettlementController` — `GET /settlements`, `GET /settlements/{id}`
-- [ ] `@ControllerAdvice` returns generic client-facing errors only, same rule as Phases 3-4
+- [ ] `@ControllerAdvice` returns generic client-facing errors only, same rule as Phases 4-5
 - [ ] Tests: retry/backoff unit test (Awaitility or mock clock), Testcontainers integration test with real Kafka and real Postgres (publish `PaymentAuthorized` with a correlation ID → assert settlement row appears with the same correlation ID)
 - [ ] `services/network-clearing-processor/README.md`
 
 ## Phase 7 — Router
 
-Depends on: Phase 3 (`/actuator/health` must exist, for Phase 8's compose healthchecks — not for Nginx itself).
+Depends on: Phase 4 (`/actuator/health` must exist, for Phase 8's compose healthchecks — not for Nginx itself).
 - [ ] `router/nginx.conf` — upstream block with both merchant-api instances, passive health checks (`max_fails`/`fail_timeout`), `proxy_next_upstream` so an in-flight request transparently retries against the surviving region before erroring back to the client
 - [ ] Router README note: Nginx OSS supports **passive** health checks only — it reacts to real proxied requests failing, it does **not** poll `/actuator/health` or any endpoint. The "zero failed requests" claim depends entirely on `proxy_next_upstream` correctly retrying live traffic, verified explicitly in Phase 14 — and requires continuous traffic during the demo (see Phase 9's duration mode)
 

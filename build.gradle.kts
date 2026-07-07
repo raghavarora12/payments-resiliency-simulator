@@ -64,6 +64,11 @@ subprojects {
 
     tasks.withType<Test> {
         useJUnitPlatform()
+        // Testcontainers-backed tests (Phase 4's Redis test, Phase 5e's Postgres/Kafka tests) each
+        // hold a JVM + Docker container alive concurrently; capping forks/heap keeps that from
+        // overrunning a resource-constrained dev machine instead of crashing the test JVM outright.
+        maxParallelForks = 1
+        maxHeapSize = "768m"
     }
 
     tasks.named("build") {
