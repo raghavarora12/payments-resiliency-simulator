@@ -49,9 +49,9 @@ flowchart LR
     Kafka -- "payment-authorized.region-a\npayment-authorized.region-b" --> Clear
     Clear -- "mock call, retry+backoff" --> MockClear
     Clear -- "settlement\n(manual offset commit)" --> ClearDB
-    Vault -.->|"secrets (Phase 12)"| A
-    Vault -.->|"secrets (Phase 12)"| Auth
-    Vault -.->|"secrets (Phase 12)"| Clear
+    Vault -.->|"secrets"| A
+    Vault -.->|"secrets"| Auth
+    Vault -.->|"secrets"| Clear
 ```
 
 **Note on the Kafka box above**: the local Docker Compose demo runs Kafka as a **single shared
@@ -73,7 +73,7 @@ production design. `chaos.sh --fail-kafka` in the local demo takes both region t
 | **Redis** | Single shared idempotency store (not split per-region - ADR-0007). `requirepass`-protected (D16). | - | Idempotency-store reliability (`--fail-redis`) |
 | **Postgres** | Single shared container, two databases (`authorizer_db`, `clearing_db` - ADR-0006). | - | Database reliability (`--fail-db`) |
 | **Kafka** | Local demo: one shared SASL_PLAIN-authenticated broker (ADR-0011). Production-intent: two independent per-region clusters (ADR-0001). | - | Outbox/Kafka reliability (`--fail-kafka`) |
-| **Vault** (dev-mode) | Standalone as of Phase 9 - holds no live traffic yet. Intended to source Postgres/Redis/Kafka credentials for all three services at runtime (Phase 12), explicitly demo-only/insecure in dev mode (SPEC.md). | - | Not itself a chaos target - out of scope for `chaos.sh` |
+| **Vault** (dev-mode) | Sources Postgres/Redis/Kafka credentials for all three services at runtime via `spring.config.import: vault://` (Phase 12), seeded by a one-shot `vault-seed` Compose service from the same values `scripts/seed-secrets.sh` generates. Explicitly demo-only/insecure in dev mode (SPEC.md). | - | Not itself a chaos target - out of scope for `chaos.sh` |
 
 ## Resiliency patterns (cross-reference)
 

@@ -23,13 +23,41 @@ partial-database-outage granularity.
 
 ## Decision
 
-**PostgreSQL**, a real out-of-process container, specifically because it can be stopped
-independently of the two application services that depend on it - that independence is what makes
-`chaos.sh --fail-db` a genuine infrastructure-loss scenario rather than a simulated one.
+**PostgreSQL**, a real out-of-process container, rather than an embedded database.
 
 **One shared container, two databases** (`authorizer_db`, `clearing_db`), rather than one Postgres
-container per service. `--fail-db` therefore affects both services' database access simultaneously,
-not one at a time.
+container per service.
+
+## Rationale
+
+An out-of-process Postgres container can be stopped independently of the two application services
+that depend on it - that independence is what makes `chaos.sh --fail-db` a genuine
+infrastructure-loss scenario rather than a simulated one. A service can't demonstrate handling its
+database going down while staying up itself if the database can't go down without the service also
+going down, which is exactly what an in-process embedded database would force.
+
+Sharing one container across both databases keeps the compose file simpler (one fewer
+init/healthcheck/chaos-target definition) for demo value SPEC.md doesn't ask for - nothing in the
+seven resiliency patterns requires isolating "only the authorizer's database is down" from "only the
+clearing processor's database is down" as two separately demonstrable scenarios. `--fail-db`
+affecting both services simultaneously is an accepted, cheaper-to-build tradeoff for a single
+mandated pattern, not a compromise on that pattern itself.
+
+## Options Considered
+
+- **Embedded H2** (the common lightweight demo default). Rejected: runs in-process inside the same
+  JVM as the service, so there is no way to kill the database independently of the service -
+  undemonstrable given SPEC.md's requirement for a genuine, fail-fast-then-recover DB-outage story.
+- **One Postgres container per service** (two containers total). Considered as the more
+  architecturally "correct" option matching production blast-radius separation (same reasoning as
+  ADR-0001's Kafka split), but rejected for the demo specifically: it would let `--fail-db` target
+  one service's database independently of the other, a granularity SPEC.md's resiliency-pattern
+  table never asks for, at the cost of a materially more complex compose file.
+- **One shared Postgres container, two databases** (chosen). Delivers the one mandated "database
+  reliability" pattern at the lowest compose-file complexity; a production deployment would very
+  likely still want separate instances (per-service or per-region) for the same blast-radius
+  reasoning ADR-0001 applies to Kafka - this choice is a demo-scope simplification, not a claim that
+  shared infrastructure is the production-correct answer.
 
 ## Consequences
 

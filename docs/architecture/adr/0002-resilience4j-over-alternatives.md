@@ -14,26 +14,38 @@ Resilience4j annotations, not hand-rolled" - the resiliency behavior itself is t
 demonstrated, so it needs to be visible in the code as configuration, not buried in imperative
 retry loops.
 
-The realistic alternatives for a Spring Boot 4 project in 2026:
-
-- **Netflix Hystrix** - the historically dominant choice, but has been in maintenance mode/archived
-  by Netflix for years, with no Spring Boot 3/4 support. Not viable for new code.
-- **Spring Retry** (`spring-retry`) - covers retry-with-backoff via `@Retryable`, but has no circuit
-  breaker or rate-limiter primitive at all. Would need pairing with a second library anyway.
-- **Sentinel (Alibaba)** - has circuit breaker/rate-limiter support, but is a heavier operational
-  footprint (typically paired with a Sentinel dashboard/control-plane) than a single-JVM demo needs,
-  and has less first-class Spring Boot autoconfiguration support than Resilience4j.
-- **Resilience4j** - purpose-built as Hystrix's spiritual successor, has first-class Spring Boot
-  autoconfiguration (`resilience4j-spring-boot4` for this project's Boot 4 target), and covers
-  circuit breaker, retry, rate limiter, and time limiter under one consistent
-  annotation/configuration model.
-
 ## Decision
 
 Resilience4j (`io.github.resilience4j:resilience4j-spring-boot4`), applied via annotations
 (`@CircuitBreaker`, `@Retry`, `@RateLimiter`) on real Spring-proxied bean methods, configured
 through `resilience4j.*` properties in each service's `application.yml` rather than hand-rolled
 `try`/`catch`/loop logic.
+
+## Rationale
+
+One library covering all three required patterns under a single, consistent
+annotation/configuration model is materially simpler to reason about and demo than stitching
+together multiple libraries - a reviewer reads `resilience4j.*` in `application.yml` once and
+understands every breaker/retry/rate-limiter in the system, rather than learning a different
+mental model per pattern. First-class Spring Boot 4 autoconfiguration
+(`resilience4j-spring-boot4`) also means the resiliency behavior stays declarative, matching
+CLAUDE.md's explicit standard that these patterns be annotations, not hand-rolled control flow -
+the behavior itself is what's being demonstrated, so it needs to be visible as configuration.
+
+## Options Considered
+
+- **Netflix Hystrix** - the historically dominant choice, but has been in maintenance mode/archived
+  by Netflix for years, with no Spring Boot 3/4 support. Rejected: not viable for new code.
+- **Spring Retry** (`spring-retry`) - covers retry-with-backoff via `@Retryable`, but has no circuit
+  breaker or rate-limiter primitive at all. Rejected: would need pairing with a second library
+  anyway, defeating the "one consistent model" goal.
+- **Sentinel (Alibaba)** - has circuit breaker/rate-limiter support, but is a heavier operational
+  footprint (typically paired with a Sentinel dashboard/control-plane) than a single-JVM demo needs,
+  and has less first-class Spring Boot autoconfiguration support than Resilience4j. Rejected on
+  operational-cost grounds.
+- **Resilience4j** (chosen) - purpose-built as Hystrix's spiritual successor, first-class Spring
+  Boot 4 autoconfiguration, covers circuit breaker, retry, rate limiter, and time limiter under one
+  model.
 
 ## Consequences
 

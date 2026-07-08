@@ -38,11 +38,42 @@ two considerations pushed back on deploying that design literally in the local d
 The local Docker Compose demo runs **one shared Kafka broker** (`kafka`, KRaft single-node),
 hosting both `payment-authorized.region-a` and `payment-authorized.region-b` as topics on that one
 broker - not two independent clusters. `chaos.sh --fail-kafka`/`--restore-kafka` target this single
-service.
-
-This is scoped explicitly to the **local demo topology**. ADR-0001's reasoning for genuine
+service. This is scoped explicitly to the **local demo topology**; ADR-0001's reasoning for genuine
 per-region cluster isolation remains the documented production-intent design and is not reversed by
-this decision - a real deployment of this system should still run Kafka split per region.
+this decision.
+
+## Rationale
+
+Two considerations pushed back on deploying ADR-0001's two-cluster design literally in the local
+demo: memory budget, and zero application-code cost either way.
+
+The full local stack is ten containers, and Kafka brokers are among the heavier ones in it. This
+repository hit real OOM crashes during development from far lighter concurrent JVM loads (a handful
+of Testcontainers integration tests) than a ten-container `docker compose up` represents - and
+Docker Desktop's default memory allocation on a typical reviewer's machine is not a controlled,
+generous environment. SPEC.md's definition of done requires a reviewer can clone this repo and run
+it in under 5 minutes; a stack that reliably OOMs on ordinary developer hardware fails that bar
+regardless of architectural purity.
+
+Collapsing to one broker was also free to do at the code level: `OutboxPublisher` and
+`PaymentAuthorizedListener` already route strictly by **topic name**, through a single Kafka client
+each - already exactly correct behavior for "one broker, two topics." It would have been *wrong*
+only if the two regions genuinely lived on separate clusters and the existing single-client code
+tried to reach both, which was flagged and would have required real code changes (two
+`KafkaTemplate` beans, two listener container factories) had the two-cluster design been deployed as
+literally specified. No source code in either service changed for this decision.
+
+## Options Considered
+
+- **Deploy ADR-0001's two independent per-region clusters as originally specified.** Rejected for
+  the local demo: doubles the Kafka footprint on a stack that already hit real OOM crashes from far
+  lighter loads, and directly threatens the "reviewer can run this in under 5 minutes" bar.
+- **Drop the region-a/region-b topic split entirely, use one global topic.** Rejected: would require
+  actual code changes to `OutboxPublisher`/`PaymentAuthorizedListener`'s routing logic and would lose
+  the topic-level region tagging `docs/events/payment-authorized.schema.json` and the settlement
+  store rely on for traceability - a larger, riskier change than collapsing the broker count alone.
+- **One shared broker, two region-qualified topics** (chosen) - zero application-code change, and
+  the memory savings that actually solve the reviewer-hardware problem.
 
 ## Consequences
 

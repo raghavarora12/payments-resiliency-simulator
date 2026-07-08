@@ -23,14 +23,39 @@ for a capability this system doesn't otherwise need.
 **Transactional outbox**: `AuthorizationPersistenceService.persist` writes the `authorization_result`
 row and (for an APPROVED result only) an `outbox` row in the same database transaction. A separate
 `OutboxPublisher` polls for unpublished outbox rows on a schedule and publishes them to Kafka,
-marking each row published only after a successful send. This guarantees the event is published
-*eventually* for every durably-persisted approval, without ever making the Kafka publish part of
-the client-facing transaction.
+marking each row published only after a successful send.
 
-**JSON Schema, not Avro**, for `payment-authorized.schema.json` - no schema registry container
-needed; the schema lives as a versioned file in `docs/events/`, with a `schemaVersion` field for the
-demo's own light-weight versioning discipline (bumped only on breaking changes; new optional fields
-don't require a bump, and `additionalProperties: true` keeps consumers forward-compatible).
+**JSON Schema, not Avro**, for `payment-authorized.schema.json`.
+
+## Rationale
+
+The outbox pattern guarantees the event is published *eventually* for every durably-persisted
+approval, without ever making the Kafka publish part of the client-facing transaction - the DB write
+and the eventual publish are decoupled, but not decoupled from *correctness*, because both the
+result row and the outbox row commit together. There is no window where a client sees an APPROVED
+result with no corresponding outbox row (or vice versa), which is exactly the property a naive
+write-then-publish sequence can't offer once a crash or Kafka outage can land between the two steps.
+
+JSON Schema avoids a schema registry container for a system with exactly one event type on two
+topics - a real infrastructure cost this demo doesn't need to pay to get schema documentation. A
+plain versioned file in `docs/events/` with a `schemaVersion` field is enough discipline for this
+scale.
+
+## Options Considered
+
+- **Naive write-then-publish** (Postgres commit, then a direct Kafka send in the same request path).
+  Rejected: a dual-write problem - if the process crashes or Kafka is down between the two steps,
+  the DB commit succeeds but the event is silently never published, with no durable record that it
+  should have been. Also would make the client response depend on Kafka's availability, which
+  SPEC.md explicitly rules out.
+- **Change Data Capture (CDC) off the `authorization_result` table** (e.g. Debezium) instead of an
+  application-level outbox poller. Rejected: a real CDC pipeline is a heavier operational
+  dependency (a Kafka Connect worker, a Debezium connector, its own container and configuration)
+  than a single polling `@Scheduled` method justifies for one event type in a demo-scoped system.
+- **Avro with a schema registry** for the event schema. Rejected: adds a new container to the
+  dependency graph for schema enforcement this system doesn't otherwise need - one producer and one
+  consumer of this event type, both maintained in this same repo, don't need registry-enforced
+  compatibility checking.
 
 ## Consequences
 

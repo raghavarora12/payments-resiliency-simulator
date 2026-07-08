@@ -25,10 +25,37 @@ unavailability becomes client-visible unavailability of the whole payment flow.
 
 ## Decision
 
-Redis stays a **single shared instance**, not split per-region - correct architecture, not a
-shortcut given the router's lack of session affinity. On Redis being unreachable, merchant-api
-**fails closed**: returns `503` rather than skipping the idempotency check
+Redis stays a **single shared instance**, not split per-region. On Redis being unreachable,
+merchant-api **fails closed**: returns `503` rather than skipping the idempotency check
 (`IdempotencyRepository`/`IdempotencyStoreUnavailableException`).
+
+## Rationale
+
+A single shared instance is correct architecture here, not a shortcut: because the router has no
+session affinity, an idempotent retry during a `chaos.sh --kill-region-a` failover can land on
+either region's merchant-api instance. Splitting Redis per region would make that retry invisible to
+whichever instance didn't see the original attempt - silently defeating idempotency at exactly the
+moment (mid-failover) it matters most. A single shared store is the only topology where the
+idempotency check sees every attempt regardless of which region handles it.
+
+Failing closed is the deliberate choice for a payments system specifically: an availability cost
+(clients see `503`s during a Redis outage) is preferable to a correctness cost (risking a duplicate
+charge) when money is involved. A different domain with lower stakes for a duplicate action might
+reasonably choose fail-open instead - this is not a universal default, it follows from what
+merchant-api actually does.
+
+## Options Considered
+
+- **Redis split per region**, symmetrical with the two merchant-api instances (the same pattern
+  Kafka uses, ADR-0001). Rejected: unlike Kafka, an idempotent retry can legitimately land on either
+  region regardless of which region the original attempt hit, since the router has no session
+  affinity - a per-region split would silently break the exact property idempotency exists to
+  provide, particularly during a region failover.
+- **Fail open on Redis unavailability** (skip the idempotency check, process the request anyway).
+  Rejected: keeps the client experience uninterrupted, but risks a duplicate charge exactly when the
+  safety net that would have caught it is unavailable - an unacceptable tradeoff for a payments flow.
+- **Fail closed on Redis unavailability** (chosen) - a visible `503` rather than a silent
+  duplicate-charge risk.
 
 ## Consequences
 

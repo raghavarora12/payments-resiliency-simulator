@@ -30,12 +30,40 @@ having it would matter most for debugging.
 - **Manual offset commit** (`AckMode.MANUAL`) paired with a `DefaultErrorHandler` configured with an
   **unlimited-attempt** `FixedBackOff` (1s between retries, no cap) - not a bounded retry count. A
   message is only acknowledged after `ClearingService.process` completes its database write
-  successfully; any persistence failure is deliberately left to propagate uncaught out of
-  `PaymentAuthorizedListener`, so the container's error handler seeks back to the same offset and
-  retries indefinitely rather than treating exhausted attempts as "recovered" and moving on.
-- **`correlationId` read from the Kafka message header** (`@Header("correlationId")`), independent
-  of whether payload deserialization succeeds, rather than only extracted from the deserialized
-  event object.
+  successfully.
+- **`correlationId` read from the Kafka message header** (`@Header("correlationId")`), rather than
+  only extracted from the deserialized event object.
+
+## Rationale
+
+A message is only acknowledged after a successful database write, and any persistence failure is
+deliberately left to propagate uncaught out of `PaymentAuthorizedListener`, so the container's error
+handler seeks back to the same offset and retries indefinitely rather than treating exhausted
+attempts as "recovered" and moving on. This is the only combination that satisfies SPEC.md's
+requirement literally: a `clearing_db` outage must pause consumption rather than lose events, and
+"paused, unconsumed, however long the outage lasts" is what "Kafka redelivers once the database
+recovers" actually implies - auto-commit or a bounded-retry-then-skip handler would each eventually
+advance past a message that keeps failing, either losing it outright or silently dropping it after N
+attempts.
+
+Reading `correlationId` from the header rather than only the payload means it's available for
+logging even when deserialization itself is what fails - exactly the scenario where SPEC.md's
+"traceable through an outage" requirement is hardest to satisfy any other way, since a payload-only
+extraction has nothing to log alongside a deserialization failure.
+
+## Options Considered
+
+- **Auto-commit offsets.** Rejected: advances past a message before processing is confirmed
+  complete, so a crash between consume and persist loses the event outright - directly violates
+  SPEC.md's "Kafka redelivers" requirement.
+- **Manual commit with a *bounded* retry-then-skip error handler.** Rejected: eventually treats a
+  persistently-failing message as "handled" and moves on, silently dropping it after N attempts -
+  satisfies neither "redelivers" nor "no lost events" once the outage outlasts the retry budget.
+- **Manual commit, unlimited-attempt backoff** (chosen) - the only strategy where a sustained outage
+  genuinely pauses consumption rather than skipping or losing events.
+- **Extract `correlationId` only from the deserialized payload**, not the header. Rejected: leaves
+  nothing to log when deserialization itself is the failure, which is exactly the case where having
+  it would matter most for debugging.
 
 ## Consequences
 

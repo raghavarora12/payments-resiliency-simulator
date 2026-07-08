@@ -54,8 +54,9 @@ are bound to the separate management port (`9090` by default), never the busines
 ## Running locally
 
 Needs a local PostgreSQL (`authorizer_db`, migrated by Flyway on startup) and Kafka reachable at
-`KAFKA_BOOTSTRAP_SERVERS` (defaults to `localhost:9092`, `PLAINTEXT` - real SASL_PLAIN credentials
-are sourced from Vault starting Phase 12).
+`KAFKA_BOOTSTRAP_SERVERS` (defaults to `localhost:9092`, `PLAINTEXT` - unauthenticated, matching a
+plain local `docker run postgres`/Kafka). Under Docker Compose, real Postgres/Kafka SASL_PLAIN
+credentials are sourced from Vault instead (Phase 12) - see `VaultStartupLogger`.
 
 ```
 ./gradlew :services:payment-network-authorizer:bootRun

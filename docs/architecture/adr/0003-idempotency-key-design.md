@@ -31,18 +31,45 @@ SPEC.md's no-auth scope - but it's worth naming explicitly rather than leaving i
 - **Two independent idempotency checks**, not one: merchant-api checks Redis before calling the
   authorizer (`IdempotencyService`/`IdempotencyRepository`); the authorizer separately checks
   `authorization_result` by `requestId` before invoking the mock auth network
-  (`AuthorizationService`'s check-before-process). Either layer alone is insufficient given the two
-  distinct retry paths above.
+  (`AuthorizationService`'s check-before-process).
 - **Same key + same payload** returns the cached/stored result unchanged (byte-identical response).
-  **Same key + different payload** is rejected with `409 Conflict` - reusing a `Request-Id` for a
-  different payment is caller error, not a legitimate retry, and silently accepting it would let a
-  key collision (accidental or adversarial) overwrite what a different payment was supposed to mean.
-- **UUID format required** on the idempotency-key header/field (rejected with `400` otherwise) - a
-  cheap mitigation against casual key-guessing, given the no-auth scope above. Explicitly documented
-  as a mitigation, not a substitute for real per-caller authorization scoping, which a production
-  system would add via authenticated API keys.
-- **Redis TTL: 24h** - long enough to cover realistic client-retry windows (network partitions,
-  timeouts, redeploys) without keeping idempotency records indefinitely.
+  **Same key + different payload** is rejected with `409 Conflict`.
+- **UUID format required** on the idempotency-key header/field (rejected with `400` otherwise).
+- **Redis TTL: 24h.**
+
+## Rationale
+
+- The two checks are independent because a retried request can reach either layer on its own: a
+  client retry that never got a response (e.g. the original TCP connection dropped) replays through
+  merchant-api and hits Redis; an internal retry from merchant-api's own `@Retry` (if the first
+  internal call succeeded server-side but the response was lost) replays into the authorizer
+  directly, bypassing Redis entirely. Checking at only one layer would miss whichever retry path
+  doesn't pass through it.
+- `409` on a payload mismatch, rather than silently accepting it, is what makes reusing a
+  `Request-Id` for a different payment a loud caller error instead of a silent key collision that
+  could overwrite what a different payment was supposed to mean - correctness over convenience,
+  matching a payments system's stakes.
+- The UUID-format check is a cheap mitigation given SPEC.md's explicit no-auth scope: without
+  per-caller authentication, any well-formed `Request-Id` a caller can guess or observe lets them
+  retrieve that payment's result. Requiring UUID format raises the cost of casual guessing; it does
+  not close the gap, which is named explicitly rather than left implicit.
+- 24h is long enough to cover realistic client-retry windows (network partitions, timeouts,
+  redeploys) without keeping idempotency records indefinitely.
+
+## Options Considered
+
+- **Single idempotency check (Redis only, or authorizer-DB only), not two.** Rejected: each layer
+  alone misses one of the two independent retry paths described above - a real production gap, not
+  a theoretical one, given merchant-api's own `@Retry` around the authorizer call.
+- **Fail open on a payload mismatch** (process the new payload, overwrite the old result). Rejected:
+  makes a key collision a silent correctness bug instead of a loud, caller-visible `409`.
+  Unacceptable when the payload in question is a payment amount/card token.
+  - **No format requirement on `Request-Id`.** Rejected: given no-auth is explicitly out of scope
+    (SPEC.md), leaving the key entirely unconstrained makes casual key-guessing free. Requiring UUID
+    format is a low-cost mitigation even though it is not a real access-control boundary.
+- **No TTL (retain idempotency records forever).** Rejected: unbounded growth for no corresponding
+  benefit - no realistic client retry needs a window longer than 24h, and this is a demo system, not
+  one with a documented dispute/chargeback retention requirement that would justify longer.
 
 ## Consequences
 

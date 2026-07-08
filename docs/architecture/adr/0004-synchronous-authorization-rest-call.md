@@ -30,9 +30,37 @@ payment-network-authorizer, and the response *is* the client-visible result (no 
 is guarded by its own Resilience4j `@CircuitBreaker` + `@Retry` on merchant-api's side
 (`AuthorizerClient`, breaker name `authorizer`), entirely independent of the authorizer's own
 `@CircuitBreaker` around its mocked auth network (`MockAuthNetworkClient`, breaker name
-`mock-auth-network`). The two breakers protect against different failure modes and must be able to
-trip independently: the authorizer being slow/down/unreachable (merchant-api's breaker) versus the
-authorizer being up but the mocked auth network behind it failing (the authorizer's own breaker).
+`mock-auth-network`).
+
+## Rationale
+
+A synchronous call is the more faithful simulation: real card-present/card-not-present
+authorization is synchronous from the merchant's point of view (the terminal doesn't get an
+"accepted, check back later" response), so an async accept-and-poll design would both misrepresent
+the real thing and require inventing a polling contract not otherwise motivated by anything in this
+system - added complexity purely to route around a straightforward call.
+
+The two independently-named breakers exist because they protect against different failure modes
+that must be able to trip separately: the authorizer being slow/down/unreachable (merchant-api's
+own breaker) versus the authorizer being up but the mocked auth network behind it failing (the
+authorizer's own breaker). If merchant-api relied solely on the authorizer's internal breaker, a
+slow-but-not-failed authorizer would hang every merchant-api request indefinitely - defense in depth
+is required precisely because the two services can't see each other's internal health.
+
+## Options Considered
+
+- **Async accept-and-poll** (merchant-api returns "accepted", client polls or receives a webhook for
+  the real result later). Rejected: a worse simulation of real synchronous authorization, and it
+  would require inventing a polling contract with no other motivation in this system.
+- **Synchronous call, but relying only on the authorizer's own `@CircuitBreaker`** (no separate
+  client-side breaker on merchant-api). Rejected: a breaker on the authorizer's side only protects
+  against the mocked auth network failing - it does nothing if the authorizer itself is merely slow
+  or network-unreachable from merchant-api, which is exactly the failure mode a client-side breaker
+  exists to catch.
+- **Synchronous call with a shared/single breaker name across both hops.** Rejected: would conflate
+  two distinct failure domains into one signal, losing the ability to distinguish (and demo, via
+  `chaos.sh --fail-auth`) "the authorizer is unreachable" from "the authorizer is fine but its
+  upstream mock network is failing."
 
 ## Consequences
 

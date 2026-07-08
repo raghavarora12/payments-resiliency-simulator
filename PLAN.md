@@ -218,7 +218,7 @@ Depends on: Phase 8.
 - [x] `load-test.sh --duration N --rate R` — sustained mode, live-updating `pass=N fail=N` on one overwritten line so a presenter can watch counts change in real time while running `chaos.sh` in a second terminal. Live-verified for a short duration; note the per-request rate is realized as "pace after each request completes," not "exactly R requests every wall-clock second regardless of request latency" - a deliberate simplicity tradeoff for a single-threaded script, called out in-line
 - A `scripts/happy-path-demo.sh` companion script (written ahead of this phase, at the user's request, to produce a baseline "happy path" HTML report before Phase 13 layers chaos scenarios on top) also exists - narrower than `load-test.sh` (proves one traceable request end-to-end through settlement, not burst/duration throughput), kept separate rather than merged in
 
-## Phase 11 — Documentation pass (drafted ahead of Phase 10; Phase 9 since completed and verified)
+## Phase 11 — Documentation pass (complete; drafted ahead of Phase 10, Phase 9 since completed and verified)
 
 Depends on: Phases 3-5 (API shapes final) and Phase 0's renames.
 
@@ -230,9 +230,9 @@ designed. One spot remains genuinely open: ADR-0009's consequences still correct
 `chaos.sh --fail-db` as not-yet-live-verified against the real compose stack - that specific chaos
 scenario wasn't exercised in Phase 9's verification pass (which proved the happy path, not the
 chaos flags) and remains open for Phase 15. Revisit once Phase 10's Makefile/load-test.sh exist too.
-- [] Use mixed approach of wordy sentences / paragraphs and bullet points and avoid just long paragraphs.
+- [x] Use mixed approach of wordy sentences / paragraphs and bullet points and avoid just long paragraphs.
 - [x] `docs/architecture/Context.md` — C4-style Mermaid diagrams (system context + container) + a component table covering all 3 services + router + Kafka + Redis + Postgres + Vault, a resiliency-pattern cross-reference back to SPEC.md, and an explicit callout that the local demo's single-shared-Kafka topology (ADR-0011) doesn't have the same region-independence property the container diagram's Kafka box might otherwise imply
-- [x] `docs/architecture/adr/adr-template.md` (Context / Decision / Status / Consequences)
+- [x] `docs/architecture/adr/adr-template.md` — revised post-Phase-11 (by the user) to a 6-section shape: Status / Context / Decision / **Rationale** / **Options Considered** / Consequences, splitting what the original 4-section template folded into "Decision" (the choice, the why, and the alternatives rejected) into three distinct sections. All 11 ADRs (0001-0011) retrofitted to match - see the note below
 - [x] `docs/architecture/adr/0001-kafka-per-region-not-global.md` — blast-radius isolation rationale; status notes it's the production-intent design, with ADR-0011 as the local-demo exception
 - [x] `docs/architecture/adr/0002-resilience4j-over-alternatives.md` — Hystrix (archived)/Spring Retry (no breaker)/Sentinel (heavier ops footprint) considered and rejected
 - [x] `docs/architecture/adr/0003-idempotency-key-design.md` — covers both layers: merchant-api's Redis check-before-call (D8) and the authorizer's own idempotent check-before-process (Phase 4); explicitly notes that since authentication/authorization is out of scope for the demo API (per SPEC.md), any caller who obtains another caller's request id can retrieve that payment's result — the UUID-format requirement (D8) is a cheap mitigation, not a substitute for real per-caller scoping, which a production system would add via authenticated API keys
@@ -240,27 +240,44 @@ chaos flags) and remains open for Phase 15. Revisit once Phase 10's Makefile/loa
 - [x] `docs/architecture/adr/0005-transactional-outbox-for-authorization-events.md` — outbox rationale + JSON Schema choice (D9) + note that `acks=all` is equivalent to `acks=1` at the demo's RF=1 topology, chosen for correctness of intent rather than a present durability gain
 - [x] `docs/architecture/adr/0006-postgres-over-embedded-h2-for-db-outage-demo.md` — why Postgres over H2 specifically to make DB-outage resiliency demonstrable; notes the shared-container tradeoff (D13)
 - [x] `docs/architecture/adr/0007-shared-redis-fail-closed-idempotency.md` — why Redis stays a single shared instance (session-affinity argument, D15) and why the fail-closed choice was made over fail-open
-- [x] `docs/architecture/adr/0008-vault-sourced-redis-and-kafka-credentials.md` — why Redis/Kafka got authentication added (D16) alongside Postgres rather than running open on the Docker network; explicitly notes Vault itself isn't wired into request-time credential resolution until Phase 12 - this ADR records the target topology and D16's decision, not a claim that it's already live
+- [x] `docs/architecture/adr/0008-vault-sourced-redis-and-kafka-credentials.md` — why Redis/Kafka got authentication added (D16) alongside Postgres rather than running open on the Docker network. Originally recorded the target topology only (Vault not yet wired into request-time credential resolution); updated in Phase 12 once that wiring actually landed and was live-verified
 - [x] `docs/architecture/adr/0009-hikaricp-over-tomcat-jdbc.md` — why HikariCP (Spring Boot's default connection pool) was kept rather than switching to Tomcat JDBC, tied to Phase 5d's short connection-timeout tuning and the `--fail-db` fail-fast requirement (Phase 15). Consequences section flags that live verification against the full compose stack is still open, not yet claimed as done
 - [x] `docs/architecture/adr/0010-manual-offset-commit-and-header-based-correlation-id.md` — flagged during Phase 6: (1) why network-clearing-processor commits Kafka offsets manually, only after a successful settlement write, paired with an *unlimited*-attempt backoff error handler (`KafkaConsumerConfig`) rather than a bounded retry count — a bounded count would eventually skip a record during a sustained `--fail-db` outage, defeating the "Kafka redelivers once Postgres recovers" requirement (SPEC.md); (2) why `correlationId` is read from the Kafka message header rather than only the deserialized payload, so it's available for logging/tracing even when deserialization itself is what fails. Also names the accepted gap: no poison-pill/dead-letter handling for a genuinely-malformed message, since the only producer is this repo's own OutboxPublisher
 - [x] `docs/architecture/adr/0011-single-shared-kafka-broker-for-local-demo.md` — flagged during Phase 9: why the local Docker Compose demo runs **one** shared Kafka broker hosting both region topics instead of ADR-0001's two genuinely independent clusters. Explicitly a memory-driven demo-scope reduction (running two Kafka JVMs alongside the other 8 containers is infeasible on a typical reviewer's Docker memory budget), not a reversal of ADR-0001's blast-radius-isolation reasoning, which remains the documented production-intent design. Notes the one real behavioral consequence: `chaos.sh --fail-kafka` now takes both region topics down together rather than one region's Kafka independently of the other; also documents the three `apache/kafka` Docker image SASL gotchas found and fixed while wiring Phase 9 (`KAFKA_OPTS` requirement, `inter.broker.listener.name` needing a dedicated non-SASL listener, and the listener-name-with-underscore env-var-translation bug) - `docs/architecture/Context.md` carries the same region-independence caveat so it doesn't silently contradict SPEC.md's "region-a's Kafka being down doesn't block region-b's clearing pipeline" line
 - [x] `docs/sequence/` — two diagrams added: `sync-authorization.md` (happy path + idempotent replay) and `async-clearing.md` (outbox → Kafka → settlement, plus the database-outage-mid-consumption scenario from ADR-0010), per Phase 0's repurposing decision
 - [x] Per-service `README.md` (3x) — confirmed all three already exist and are populated (merchant-api 52 lines, payment-network-authorizer 81 lines, network-clearing-processor 72 lines), from Phases 4/5e/6
 
-## Phase 12 — Vault wiring
+### ADR template revision (retroactive, post-Phase-12, at the user's request)
 
-Depends on: Phase 8 (Vault dev-mode container running in compose).
-- [ ] Vault dev-mode container in compose, unseal/root token exposed via env (dev-mode only, clearly commented as demo-only per SPEC's out-of-scope note); the token value is never echoed/logged anywhere
-- [ ] Seed script or init container writing per-service Postgres credentials, the Redis password, the Kafka SASL credentials, and placeholder mock-network secrets into Vault KV at a known path per service (per D10, D16) — this seed step must consume the **same** generated values Phase 8's init scripts used (e.g. all read from one `scripts/seed-secrets.sh` output or shared generated env vars), not independently generate their own, so every service authenticates successfully on first boot, including after a clean `make demo`. No generated secret value is ever printed to stdout or logs
-- [ ] Spring Cloud Vault config (`bootstrap.yml`) in each of the 3 services, fetching secrets at startup
-- [ ] Log line confirming successful Vault fetch (never the secret value itself), useful for the Phase 14 spot-check
+The user revised `docs/architecture/adr/adr-template.md` after Phase 11 originally shipped it,
+splitting the old `Decision` section (which had been carrying the choice, the reasoning behind it,
+*and* the rejected alternatives all in one place) into three: `Decision` (the choice, stated
+plainly), `Rationale` (why it's the right choice), and `Options Considered` (alternatives evaluated
+and why rejected). All 11 existing ADRs (0001-0011) were retrofitted to the new 6-section shape -
+content was reorganized/reworded to fit the new section boundaries, not invented from scratch, since
+the reasoning and alternatives were almost always already present in the old `Context`/`Decision`
+prose, just not separately labeled. Two stale cross-references were corrected while in there:
+ADR-0008's Consequences (no longer claims Vault wiring is future work - Phase 12 landed it) and
+ADR-0009's Consequences (dropped a "Phase 9 is still in progress" line that was no longer true,
+while preserving the still-accurate "not yet live-verified against `--fail-db`" note for Phase 15).
+
+## Phase 12 — Vault wiring (complete)
+
+Depends on: Phase 8 (Vault dev-mode container running in compose; the container itself was actually
+added in Phase 9's docker-compose.yaml, healthy and unseeded until now).
+- [x] Vault dev-mode container in compose, unseal/root token exposed via env (dev-mode only, clearly commented as demo-only per SPEC's out-of-scope note); the token value is never echoed/logged anywhere - already satisfied by Phase 9, confirmed still true here (`VAULT_DEV_ROOT_TOKEN` in `.env`, never echoed)
+- [x] Seed step writing per-service Postgres credentials, the Redis password, the Kafka SASL credentials, and placeholder mock-network secrets into Vault KV at a known path per service (per D10, D16) — implemented as `scripts/seed-vault.sh`, run by a one-shot `vault-seed` Compose service (not a Makefile step) gated on `vault: condition: service_healthy`, which in turn gates all three app services via `condition: service_completed_successfully` - Compose's own dependency graph guarantees secrets exist before any service fetches them at boot, rather than a host-side script racing container startup. Reads the exact same `.env` values `scripts/seed-secrets.sh` already generated (passed in as env vars), never a second independent set. Idempotent (`vault kv put` overwrites unconditionally). No generated secret value is ever printed to stdout or logs
+- [x] Spring Cloud Vault config in each of the 3 services, fetching secrets at startup — **deviates from the literal "bootstrap.yml" wording**: implemented as `spring.config.import: ${VAULT_CONFIG_IMPORT:}` inside each service's existing `application.yml`, not a separate `bootstrap.yml`. Spring Cloud dropped the bootstrap-context-by-default behavior after the 2020.0 train; a legacy `bootstrap.yml` would need the extra `spring-cloud-starter-bootstrap` dependency for no benefit over the config-data-import approach, which is Spring Cloud Vault's current recommended mechanism. `spring.cloud.vault.enabled: ${VAULT_ENABLED:false}` defaults to disabled so local `bootRun` without Docker/Vault is unaffected (Phase 5a's reasoning preserved); docker-compose.yaml sets both `VAULT_ENABLED=true` and `VAULT_CONFIG_IMPORT=vault://` for the real path. Fetches from Vault KV v2 at `secret/<spring.application.name>` (Spring Cloud Vault's default per-application context - no extra config needed since each service's `spring.application.name` already matches its Vault seed path)
+- [x] Log line confirming successful Vault fetch (never the secret value itself) — `VaultStartupLogger` (one per service, `config` package), an `ApplicationRunner` gated on `spring.cloud.vault.enabled=true` that checks its service's representative Vault-sourced properties are non-blank and logs INFO on success / WARN if blank, distinguishing real infra credentials from the D10 illustrative mock-network key in the log message. Unit-tested (happy path, mock-key-absent path, blank-credential warn path)
+- Live-verified against the real compose stack: all three `VaultStartupLogger` lines observed (`"Vault secrets loaded successfully from secret/merchant-api"`, `secret/payment-network-authorizer`, `secret/network-clearing-processor`); Postgres auth, Kafka SASL_PLAIN, and Redis `requirepass` all authenticated using only Vault-sourced credentials (no plaintext secret env vars remain in docker-compose.yaml for the 4 app services); a full `POST /payments` through the router plus a byte-identical idempotent replay succeeded end-to-end on this credential path. One process note for future phases on this dev machine: rebuilding a Docker Compose service's image only updates that service's own auto-named image tag, even when two services (`merchant-api-region-a`/`-region-b`) share a Dockerfile/build context - both must be rebuilt explicitly (cache makes the second near-instant, per Phase 10's Makefile comment), or the un-rebuilt one keeps running stale code
+- ADR-0008 updated to record this as implemented, not just planned
 
 ## Phase 13 — Top-level README.md
 
 Depends on: Phases 7-11 (needs a working `make demo`, working chaos.sh, and ADRs/diagrams to link to).
 - [ ] One-paragraph pitch
 - [ ] Mermaid architecture diagram (or link to the fuller version in `docs/architecture/Context.md`)
-- [ ] "60-Second Demo" section: `make demo`, then start `load-test.sh` in continuous mode, then `./chaos.sh --kill-region-a` in a second terminal, showing live pass/fail counts unaffected
+- [ ] Placeholder "60-Second Demo" section (we will fill it in Phase 15)
 - [ ] "Design Decisions" section — short pointer to `/docs/architecture/adr/`, not repeating ADR content
 - [ ] Explicit "illustrative, not a reproduction of any specific production system" statement
 - [ ] Run instructions — Docker Compose primary path; Terraform/cloud clearly marked optional, with the cost disclaimer surfaced
@@ -281,6 +298,7 @@ Explicitly optional per SPEC — safe to defer or skip for a Compose-only portfo
 
 Depends on: all prior phases.
 - [ ] `make demo` brings up all services with one command from a clean checkout; sample load script runs cleanly
+- [ ] Update the "60-Second Demo" section in top level README.md: `make demo`, then start `load-test.sh` in continuous mode, then `./chaos.sh --kill-region-a` in a second terminal, showing live pass/fail counts unaffected
 - [ ] All 7 resiliency patterns independently demonstrated end-to-end via chaos.sh, in this order for a clean narrative:
   - [ ] Idempotency: repeat the same request id, confirm identical cached response returned
   - [ ] `--fail-auth` → confirm the authorizer's circuit breaker opens and merchant-api's client-side breaker/retry engages; `--restore-auth` closes it

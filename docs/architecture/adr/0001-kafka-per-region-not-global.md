@@ -23,10 +23,30 @@ authorizations should keep flowing to region-b's clearing pipeline uninterrupted
 
 Kafka topology is two independent Kafka clusters, one per region (`kafka-region-a`,
 `kafka-region-b`), each single-broker KRaft mode (no Zookeeper) for the demo's scale. Topic naming
-stays region-qualified (`payment-authorized.region-a` on the region-a cluster, and so on) rather
-than a single global topic with a region field, so the blast-radius property is structural (a
-region's events physically cannot reach the other region's broker) rather than relying on consumers
-to filter correctly.
+stays region-qualified (`payment-authorized.region-a` on the region-a cluster, and so on).
+
+## Rationale
+
+Blast-radius isolation only holds if it's structural, not conventional. Two independent clusters
+mean a region's events physically cannot reach the other region's broker - the isolation is
+enforced by the topology itself, not by producer/consumer code correctly filtering on a region
+field. A production payments platform can't accept a single Kafka fault domain (a bad config push,
+an infrastructure outage) taking down clearing for every region simultaneously; converting that
+availability requirement into an architectural guarantee, rather than an application-level
+convention a future code change could quietly break, is the entire point of this decision.
+
+## Options Considered
+
+- **Single global Kafka cluster, region-qualified topics.** Rejected: a single cluster is a single
+  blast-radius domain regardless of how topics are named - any broker-level incident affects every
+  region at once, which is exactly the failure mode this decision exists to prevent.
+- **Single global cluster, one topic with a region field** (instead of two topics). Rejected for the
+  same underlying reason as above, plus an added one: the region-independence property would then
+  depend on every consumer correctly filtering by that field, making isolation a code-correctness
+  convention rather than a structural guarantee.
+- **Two independent per-region clusters, region-qualified topics** (chosen). The only option where
+  blast-radius isolation can't be silently broken by a future bug or misconfiguration - it's true by
+  construction.
 
 ## Consequences
 
