@@ -1,0 +1,54 @@
+# ADR-0002: Resilience4j over alternatives for circuit breaker/retry/rate-limiter
+
+## Status
+
+Accepted
+
+## Context
+
+SPEC.md requires three declarative resiliency patterns across the three services: circuit breakers
+(merchant-api → authorizer, authorizer → mock auth network), retry with backoff
+(network-clearing-processor → mock clearing network), and rate limiting (merchant-api's public
+`POST /payments` endpoint). CLAUDE.md's design standard is explicit that these must be "declarative
+Resilience4j annotations, not hand-rolled" - the resiliency behavior itself is the thing being
+demonstrated, so it needs to be visible in the code as configuration, not buried in imperative
+retry loops.
+
+The realistic alternatives for a Spring Boot 4 project in 2026:
+
+- **Netflix Hystrix** - the historically dominant choice, but has been in maintenance mode/archived
+  by Netflix for years, with no Spring Boot 3/4 support. Not viable for new code.
+- **Spring Retry** (`spring-retry`) - covers retry-with-backoff via `@Retryable`, but has no circuit
+  breaker or rate-limiter primitive at all. Would need pairing with a second library anyway.
+- **Sentinel (Alibaba)** - has circuit breaker/rate-limiter support, but is a heavier operational
+  footprint (typically paired with a Sentinel dashboard/control-plane) than a single-JVM demo needs,
+  and has less first-class Spring Boot autoconfiguration support than Resilience4j.
+- **Resilience4j** - purpose-built as Hystrix's spiritual successor, has first-class Spring Boot
+  autoconfiguration (`resilience4j-spring-boot4` for this project's Boot 4 target), and covers
+  circuit breaker, retry, rate limiter, and time limiter under one consistent
+  annotation/configuration model.
+
+## Decision
+
+Resilience4j (`io.github.resilience4j:resilience4j-spring-boot4`), applied via annotations
+(`@CircuitBreaker`, `@Retry`, `@RateLimiter`) on real Spring-proxied bean methods, configured
+through `resilience4j.*` properties in each service's `application.yml` rather than hand-rolled
+`try`/`catch`/loop logic.
+
+## Consequences
+
+- One library covers all three required patterns (circuit breaker, retry, rate limiter) with a
+  consistent configuration shape, instead of stitching together multiple libraries.
+- Configuration lives in YAML, which is what makes `chaos.sh` a meaningful demo: flipping a
+  breaker open or watching a retry back off is a property-driven behavior a reviewer can read
+  directly in `application.yml`, not something buried in Java control flow.
+- The annotations only take effect through a real Spring AOP proxy - every service in this repo
+  had to be careful to invoke annotated methods through injected beans, never via self-invocation
+  within the same class (documented repeatedly in this codebase's Javadoc, e.g.
+  `AuthorizationService`/`AuthorizationPersistenceService`/`MockAuthNetworkClient`'s split). This is
+  a real Spring AOP limitation, not specific to Resilience4j, but it shaped how services were
+  decomposed into separate beans.
+- Resilience4j's `@Retry` does not reliably compose with `@TimeLimiter` for methods returning a
+  plain (non-`CompletableFuture`) type - documented in merchant-api's `AuthorizerClient` Javadoc as
+  a known upstream gap (resilience4j/resilience4j#823, #971, #984). Worked around there by bounding
+  the call via the underlying `RestClient`'s own connect/read timeout instead of `@TimeLimiter`.
