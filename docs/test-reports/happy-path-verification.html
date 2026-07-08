@@ -1,0 +1,525 @@
+<title>Happy Path Verification — Payments Resiliency Simulator</title>
+<style>
+  :root {
+    --bg: #F3F5F7;
+    --surface: #FFFFFF;
+    --surface-2: #EDF0F3;
+    --border: #D7DEE5;
+    --text: #131821;
+    --text-muted: #5B6673;
+    --accent: #C97F1B;
+    --accent-soft: rgba(201, 127, 27, 0.10);
+    --accent-strong: #8F5A0F;
+    --success: #16A34A;
+    --success-soft: rgba(22, 163, 74, 0.10);
+    --shadow: 0 1px 2px rgba(20, 24, 30, 0.06), 0 8px 24px rgba(20, 24, 30, 0.05);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0A0E13;
+      --surface: #121821;
+      --surface-2: #1A222D;
+      --border: #26313D;
+      --text: #E3E9EF;
+      --text-muted: #8492A0;
+      --accent: #F2A93B;
+      --accent-soft: rgba(242, 169, 61, 0.12);
+      --accent-strong: #FFC876;
+      --success: #4ADE80;
+      --success-soft: rgba(74, 222, 128, 0.12);
+      --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 28px rgba(0, 0, 0, 0.35);
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0A0E13;
+    --surface: #121821;
+    --surface-2: #1A222D;
+    --border: #26313D;
+    --text: #E3E9EF;
+    --text-muted: #8492A0;
+    --accent: #F2A93B;
+    --accent-soft: rgba(242, 169, 61, 0.12);
+    --accent-strong: #FFC876;
+    --success: #4ADE80;
+    --success-soft: rgba(74, 222, 128, 0.12);
+    --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 28px rgba(0, 0, 0, 0.35);
+  }
+  :root[data-theme="light"] {
+    --bg: #F3F5F7;
+    --surface: #FFFFFF;
+    --surface-2: #EDF0F3;
+    --border: #D7DEE5;
+    --text: #131821;
+    --text-muted: #5B6673;
+    --accent: #C97F1B;
+    --accent-soft: rgba(201, 127, 27, 0.10);
+    --accent-strong: #8F5A0F;
+    --success: #16A34A;
+    --success-soft: rgba(22, 163, 74, 0.10);
+    --shadow: 0 1px 2px rgba(20, 24, 30, 0.06), 0 8px 24px rgba(20, 24, 30, 0.05);
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: ui-sans-serif, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .page {
+    max-width: 860px;
+    margin: 0 auto;
+    padding: 56px 24px 96px;
+  }
+
+  .mono {
+    font-family: ui-monospace, "Cascadia Code", "SF Mono", Consolas, "Liberation Mono", monospace;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* ---------- Header ---------- */
+  .eyebrow {
+    font-family: ui-monospace, "Cascadia Code", "SF Mono", Consolas, monospace;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin: 0 0 14px;
+  }
+
+  h1 {
+    font-size: clamp(28px, 4vw, 38px);
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    margin: 0 0 12px;
+    text-wrap: balance;
+  }
+
+  .lede {
+    font-size: 16px;
+    color: var(--text-muted);
+    max-width: 62ch;
+    margin: 0 0 28px;
+  }
+
+  .run-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-bottom: 48px;
+  }
+
+  .meta-chip {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 6px;
+    padding: 6px 12px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    font-size: 13px;
+  }
+  .meta-chip .k { color: var(--text-muted); }
+  .meta-chip .v { font-family: ui-monospace, "Cascadia Code", "SF Mono", Consolas, monospace; font-weight: 600; }
+
+  /* ---------- Section scaffolding ---------- */
+  section { margin-bottom: 56px; }
+
+  h2 {
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    margin: 0 0 20px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  /* ---------- Stack snapshot ---------- */
+  .stack-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 10px;
+  }
+
+  .stack-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 12px 14px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    font-size: 13.5px;
+  }
+
+  .stack-item .name { font-weight: 600; }
+  .stack-item .port { color: var(--text-muted); font-family: ui-monospace, "Cascadia Code", "SF Mono", Consolas, monospace; font-size: 12px; }
+
+  .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--success);
+    box-shadow: 0 0 0 3px var(--success-soft);
+    flex-shrink: 0;
+  }
+
+  .stack-note {
+    margin-top: 12px;
+    font-size: 13px;
+    color: var(--text-muted);
+  }
+
+  /* ---------- Trace timeline ---------- */
+  .trace {
+    position: relative;
+    padding-left: 40px;
+  }
+
+  .trace::before {
+    content: "";
+    position: absolute;
+    left: 13px;
+    top: 6px;
+    bottom: 6px;
+    width: 2px;
+    background: linear-gradient(var(--accent), var(--border) 90%);
+    opacity: 0.5;
+  }
+
+  .step {
+    position: relative;
+    padding-bottom: 28px;
+  }
+  .step:last-child { padding-bottom: 0; }
+
+  .step::before {
+    content: attr(data-n);
+    position: absolute;
+    left: -40px;
+    top: 0;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    background: var(--surface);
+    border: 2px solid var(--accent);
+    color: var(--accent-strong);
+    font-family: ui-monospace, "Cascadia Code", "SF Mono", Consolas, monospace;
+    font-size: 12px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .step-title {
+    font-weight: 700;
+    font-size: 15px;
+    margin: 2px 0 4px;
+  }
+
+  .step-body {
+    font-size: 14px;
+    color: var(--text-muted);
+    max-width: 66ch;
+  }
+
+  .step-data {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 8px;
+    padding: 4px 10px;
+    background: var(--surface-2);
+    border-radius: 6px;
+    font-size: 12.5px;
+    font-family: ui-monospace, "Cascadia Code", "SF Mono", Consolas, monospace;
+  }
+  .step-data + .step-data { margin-left: 8px; }
+
+  /* ---------- Traceability panel ---------- */
+  .trace-confirm {
+    background: var(--accent-soft);
+    border: 1px solid var(--accent);
+    border-radius: 10px;
+    padding: 22px 24px;
+    display: flex;
+    align-items: flex-start;
+    gap: 16px;
+  }
+
+  .trace-confirm .check {
+    flex-shrink: 0;
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    background: var(--success);
+    color: var(--bg);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 800;
+  }
+
+  .trace-confirm h3 {
+    margin: 0 0 6px;
+    font-size: 16px;
+  }
+
+  .trace-confirm p {
+    margin: 0 0 10px;
+    font-size: 14px;
+    color: var(--text-muted);
+  }
+
+  .id-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 20px;
+    font-size: 13px;
+  }
+  .id-row div { display: flex; gap: 6px; }
+  .id-row .k { color: var(--text-muted); }
+  .id-row .v { font-family: ui-monospace, "Cascadia Code", "SF Mono", Consolas, monospace; font-weight: 600; color: var(--accent-strong); }
+
+  /* ---------- Code blocks ---------- */
+  .code-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+  }
+  @media (max-width: 640px) {
+    .code-grid { grid-template-columns: 1fr; }
+  }
+
+  .code-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+  }
+
+  .code-card .label {
+    padding: 10px 14px;
+    font-size: 11.5px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .code-card pre {
+    margin: 0;
+    padding: 14px;
+    overflow-x: auto;
+    font-family: ui-monospace, "Cascadia Code", "SF Mono", Consolas, monospace;
+    font-size: 12.5px;
+    line-height: 1.6;
+  }
+
+  .code-card .k { color: var(--accent-strong); }
+  .code-card .s { color: var(--success); }
+
+  /* ---------- Callouts / footer ---------- */
+  .callout {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--accent);
+    border-radius: 6px;
+    padding: 16px 18px;
+    font-size: 13.5px;
+    color: var(--text-muted);
+    margin-bottom: 14px;
+  }
+  .callout strong { color: var(--text); }
+
+  .next-phase {
+    background: var(--surface-2);
+    border-radius: 10px;
+    padding: 22px 24px;
+  }
+  .next-phase h3 {
+    margin: 0 0 8px;
+    font-size: 15px;
+  }
+  .next-phase p {
+    margin: 0;
+    font-size: 14px;
+    color: var(--text-muted);
+    max-width: 64ch;
+  }
+
+  footer {
+    margin-top: 64px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+    font-size: 12.5px;
+    color: var(--text-muted);
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  footer .mono { color: var(--text-muted); }
+</style>
+
+<div class="page">
+
+  <p class="eyebrow">Phase 9 · Baseline Verification</p>
+  <h1>Happy Path, Verified End to End</h1>
+  <p class="lede">
+    One payment, traced through all six hops of the real Docker Compose stack — no chaos, no
+    mocks-of-mocks, no Testcontainers. This is the baseline every chaos scenario in Phase 13
+    (kill a region, fail Kafka, fail Redis…) will be measured against.
+  </p>
+
+  <div class="run-meta">
+    <span class="meta-chip"><span class="k">run</span><span class="v">scripts/happy-path-demo.sh</span></span>
+    <span class="meta-chip"><span class="k">generated</span><span class="v">2026-07-08T15:43:54Z</span></span>
+    <span class="meta-chip"><span class="k">region</span><span class="v">region-b</span></span>
+    <span class="meta-chip"><span class="k">amount</span><span class="v">$25.00</span></span>
+  </div>
+
+  <section>
+    <h2>Stack snapshot at run time</h2>
+    <div class="stack-grid">
+      <div class="stack-item"><span class="name"><span class="dot"></span> router</span><span class="port">:8080</span></div>
+      <div class="stack-item"><span class="name"><span class="dot"></span> merchant-api-region-a</span><span class="port">:8081</span></div>
+      <div class="stack-item"><span class="name"><span class="dot"></span> merchant-api-region-b</span><span class="port">:8082</span></div>
+      <div class="stack-item"><span class="name"><span class="dot"></span> payment-network-authorizer</span><span class="port">:8090</span></div>
+      <div class="stack-item"><span class="name"><span class="dot"></span> network-clearing-processor</span><span class="port">:8091</span></div>
+      <div class="stack-item"><span class="name"><span class="dot"></span> kafka</span><span class="port">:9092</span></div>
+      <div class="stack-item"><span class="name"><span class="dot"></span> postgres</span><span class="port">:5432</span></div>
+      <div class="stack-item"><span class="name"><span class="dot"></span> redis</span><span class="port">:6379</span></div>
+    </div>
+    <p class="stack-note">
+      All 8 healthy simultaneously. Vault intentionally excluded — verified healthy standalone,
+      but nothing in the codebase consumes it yet (Phase 12 wires it up).
+    </p>
+  </section>
+
+  <section>
+    <h2>The trace</h2>
+    <div class="trace">
+
+      <div class="step" data-n="1">
+        <div class="step-title">Client → router</div>
+        <div class="step-body"><code class="mono">POST /payments</code> with a fresh <code class="mono">Request-Id</code> and an amount of $25.00. Nginx picks a live merchant-api instance.</div>
+        <span class="step-data">Request-Id: 1864e529…ba80</span>
+      </div>
+
+      <div class="step" data-n="2">
+        <div class="step-title">router → merchant-api (region-b)</div>
+        <div class="step-body">Redis checked for this <code class="mono">Request-Id</code> — no cached result, proceeds to the internal authorization call.</div>
+      </div>
+
+      <div class="step" data-n="3">
+        <div class="step-title">merchant-api → payment-network-authorizer</div>
+        <div class="step-body">Synchronous internal REST call. The authorizer checks for an existing result first (idempotent by design), finds none, and calls the mocked auth network.</div>
+      </div>
+
+      <div class="step" data-n="4">
+        <div class="step-title">Authorization result + outbox row, one transaction</div>
+        <div class="step-body">Mock auth network approves. <code class="mono">authorization_result</code> and an <code class="mono">outbox</code> row commit together in <code class="mono">authorizer_db</code> — the client response never waits on Kafka.</div>
+        <span class="step-data">status: APPROVED</span>
+        <span class="step-data">authorizedAt: 15:43:52.696Z</span>
+      </div>
+
+      <div class="step" data-n="5">
+        <div class="step-title">Outbox → Kafka</div>
+        <div class="step-body">The polling publisher drains the outbox row onto <code class="mono">payment-authorized.region-b</code>, SASL_PLAIN-authenticated, correlation id carried as a message header.</div>
+      </div>
+
+      <div class="step" data-n="6">
+        <div class="step-title">Kafka → network-clearing-processor → settlement</div>
+        <div class="step-body">Consumed, cleared against the mocked clearing network, written to <code class="mono">clearing_db</code>. Offset acknowledged only after the write succeeds.</div>
+        <span class="step-data">status: CLEARED</span>
+        <span class="step-data">settledAt: 15:43:53.456Z</span>
+      </div>
+
+    </div>
+  </section>
+
+  <section>
+    <h2>Traceability</h2>
+    <div class="trace-confirm">
+      <div class="check">✓</div>
+      <div>
+        <h3>Same correlation id, first hop to last</h3>
+        <p>One id, generated at the authorizer, present unchanged in the client-facing response and the final settlement record — across a synchronous REST call, an outbox write, a Kafka publish, and an async consume.</p>
+        <div class="id-row">
+          <div><span class="k">payment response</span><span class="v">656f9227-002b-4891-8c43-77f83c1f3bdc</span></div>
+          <div><span class="k">settlement record</span><span class="v">656f9227-002b-4891-8c43-77f83c1f3bdc</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Raw data</h2>
+    <div class="code-grid">
+      <div class="code-card">
+        <div class="label">POST /payments response</div>
+        <pre>{
+  <span class="k">"paymentId"</span>: "1864e529-c965-4d04-8810-1e534e89ba80",
+  <span class="k">"status"</span>: <span class="s">"APPROVED"</span>,
+  <span class="k">"reason"</span>: null,
+  <span class="k">"timestamp"</span>: "2026-07-08T15:43:52.696Z",
+  <span class="k">"correlationId"</span>: "656f9227-002b-4891-8c43-77f83c1f3bdc"
+}</pre>
+      </div>
+      <div class="code-card">
+        <div class="label">GET /settlements record</div>
+        <pre>{
+  <span class="k">"requestId"</span>: "1864e529-c965-4d04-8810-1e534e89ba80",
+  <span class="k">"correlationId"</span>: "656f9227-002b-4891-8c43-77f83c1f3bdc",
+  <span class="k">"region"</span>: "region-b",
+  <span class="k">"amount"</span>: 25.00,
+  <span class="k">"status"</span>: <span class="s">"CLEARED"</span>,
+  <span class="k">"authorizedAt"</span>: "2026-07-08T15:43:52.696Z",
+  <span class="k">"settledAt"</span>: "2026-07-08T15:43:53.456Z"
+}</pre>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Notes from this run</h2>
+    <div class="callout">
+      <strong>Idempotency, incidentally confirmed under load.</strong> An earlier request in this
+      same session timed out client-side (merchant-api's 2s read-timeout, exceeded once under host
+      memory pressure) — the retry returned the already-computed result instead of re-invoking the
+      mock auth network, proving the authorizer's check-before-process path holds up outside a unit
+      test.
+    </div>
+    <div class="callout">
+      <strong>Kafka SASL_PLAIN is genuinely enforced.</strong> A client with the correct generated
+      credentials could list and create topics; the same client with a wrong password got a real
+      <code class="mono">SaslAuthenticationException</code>, not a silent pass-through.
+    </div>
+  </section>
+
+  <div class="next-phase">
+    <h3>What this sets up</h3>
+    <p>
+      This is the control run. Phase 13 layers <code class="mono">chaos.sh</code> scenarios on top
+      of this exact same path — killing region-a, failing the mock auth network, dropping Kafka,
+      stopping Postgres, stopping Redis — each one measured against the trace above: which hop
+      changes, which stays green, and what a client sees while it happens.
+    </p>
+  </div>
+
+  <footer>
+    <span class="mono">scripts/happy-path-demo.sh</span>
+    <span>Payments Resiliency Simulator — illustrative sample, not a reproduction of any specific production system</span>
+  </footer>
+
+</div>

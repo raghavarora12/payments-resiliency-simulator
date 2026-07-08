@@ -49,7 +49,8 @@ class ClearingServiceTest {
 
   @BeforeEach
   void setUp() {
-    service = new ClearingService(settlementRepository, persistenceService, mockClearingNetworkClient);
+    service =
+        new ClearingService(settlementRepository, persistenceService, mockClearingNetworkClient);
   }
 
   @Test

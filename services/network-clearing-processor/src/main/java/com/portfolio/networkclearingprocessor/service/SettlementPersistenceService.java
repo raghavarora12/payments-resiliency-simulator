@@ -8,12 +8,13 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Writes the {@code settlement} row, retried a few times for transient reconnects (e.g. right as
- * Postgres restarts) - not a substitute for {@code chaos.sh --fail-db}'s fail-fast/pause-consumption
- * requirement (SPEC.md), which {@code PaymentAuthorizedListener} covers by letting a sustained
- * failure here propagate uncaught so the Kafka offset is never committed. Kept as its own bean,
- * separate from {@link ClearingService}, so {@code @Transactional}/{@code @Retry} apply through a
- * real Spring proxy rather than being self-invoked (a no-op for AOP advice) - same pattern as
- * payment-network-authorizer's {@code AuthorizationPersistenceService}.
+ * Postgres restarts) - not a substitute for {@code chaos.sh --fail-db}'s
+ * fail-fast/pause-consumption requirement (SPEC.md), which {@code PaymentAuthorizedListener} covers
+ * by letting a sustained failure here propagate uncaught so the Kafka offset is never committed.
+ * Kept as its own bean, separate from {@link ClearingService}, so
+ * {@code @Transactional}/{@code @Retry} apply through a real Spring proxy rather than being
+ * self-invoked (a no-op for AOP advice) - same pattern as payment-network-authorizer's {@code
+ * AuthorizationPersistenceService}.
  */
 @Service
 public class SettlementPersistenceService {

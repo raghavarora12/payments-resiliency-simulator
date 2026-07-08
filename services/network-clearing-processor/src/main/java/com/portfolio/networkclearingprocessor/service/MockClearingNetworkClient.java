@@ -31,7 +31,8 @@ public class MockClearingNetworkClient {
   public MockClearingNetworkClient(
       @Value("${network-clearing-processor.mock-clearing-network.min-latency}") Duration minLatency,
       @Value("${network-clearing-processor.mock-clearing-network.max-latency}") Duration maxLatency,
-      @Value("${network-clearing-processor.mock-clearing-network.failure-rate}") double failureRate) {
+      @Value("${network-clearing-processor.mock-clearing-network.failure-rate}")
+          double failureRate) {
     this.minLatencyMillis = minLatency.toMillis();
     this.maxLatencyMillis = maxLatency.toMillis();
     this.failureRate = failureRate;

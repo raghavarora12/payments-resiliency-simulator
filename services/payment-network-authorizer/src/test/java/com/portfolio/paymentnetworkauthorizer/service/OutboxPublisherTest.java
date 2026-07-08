@@ -38,7 +38,11 @@ class OutboxPublisherTest {
   @Test
   void publishesToTheTopicMatchingTheRowsRegionAndMarksItPublished() {
     OutboxEntity row =
-        new OutboxEntity("PaymentAuthorized", "{\"amount\":10}", "region-a", "9c858901-8a57-4791-81fe-4c455b099bc9");
+        new OutboxEntity(
+            "PaymentAuthorized",
+            "{\"amount\":10}",
+            "region-a",
+            "9c858901-8a57-4791-81fe-4c455b099bc9");
     setId(row, 1L);
     when(outboxRepository.findByPublishedFalseOrderByIdAsc()).thenReturn(List.of(row));
     when(kafkaTemplate.send(any(ProducerRecord.class)))
@@ -46,7 +50,8 @@ class OutboxPublisherTest {
 
     publisher.drain();
 
-    ArgumentCaptor<ProducerRecord<String, String>> captor = ArgumentCaptor.forClass(ProducerRecord.class);
+    ArgumentCaptor<ProducerRecord<String, String>> captor =
+        ArgumentCaptor.forClass(ProducerRecord.class);
     verify(kafkaTemplate).send(captor.capture());
     ProducerRecord<String, String> sent = captor.getValue();
     assertThat(sent.topic()).isEqualTo("payment-authorized.region-a");
@@ -59,7 +64,9 @@ class OutboxPublisherTest {
 
   @Test
   void routesRegionBRowsToTheRegionBTopic() {
-    OutboxEntity row = new OutboxEntity("PaymentAuthorized", "{}", "region-b", "9c858901-8a57-4791-81fe-4c455b099bc9");
+    OutboxEntity row =
+        new OutboxEntity(
+            "PaymentAuthorized", "{}", "region-b", "9c858901-8a57-4791-81fe-4c455b099bc9");
     setId(row, 2L);
     when(outboxRepository.findByPublishedFalseOrderByIdAsc()).thenReturn(List.of(row));
     when(kafkaTemplate.send(any(ProducerRecord.class)))
@@ -67,14 +74,17 @@ class OutboxPublisherTest {
 
     publisher.drain();
 
-    ArgumentCaptor<ProducerRecord<String, String>> captor = ArgumentCaptor.forClass(ProducerRecord.class);
+    ArgumentCaptor<ProducerRecord<String, String>> captor =
+        ArgumentCaptor.forClass(ProducerRecord.class);
     verify(kafkaTemplate).send(captor.capture());
     assertThat(captor.getValue().topic()).isEqualTo("payment-authorized.region-b");
   }
 
   @Test
   void leavesTheRowUnpublishedWhenTheSendFails() {
-    OutboxEntity row = new OutboxEntity("PaymentAuthorized", "{}", "region-a", "9c858901-8a57-4791-81fe-4c455b099bc9");
+    OutboxEntity row =
+        new OutboxEntity(
+            "PaymentAuthorized", "{}", "region-a", "9c858901-8a57-4791-81fe-4c455b099bc9");
     setId(row, 3L);
     when(outboxRepository.findByPublishedFalseOrderByIdAsc()).thenReturn(List.of(row));
     when(kafkaTemplate.send(any(ProducerRecord.class)))

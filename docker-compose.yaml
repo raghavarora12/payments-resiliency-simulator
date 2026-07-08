@@ -48,6 +48,9 @@ services:
     environment:
       VAULT_DEV_ROOT_TOKEN_ID: ${VAULT_DEV_ROOT_TOKEN} # non-secret fixed dev value (seed-secrets.sh) - dev-mode Vault is demo-only, never production (SPEC.md)
       VAULT_DEV_LISTEN_ADDRESS: 0.0.0.0:8200
+      # The vault CLI defaults to https://127.0.0.1:8200 - without this, both our healthcheck below
+      # and any manual `vault` CLI use inside the container fail against this plain-HTTP dev server.
+      VAULT_ADDR: http://127.0.0.1:8200
     ports:
       - "${VAULT_PORT:-8200}:8200"
     healthcheck:
@@ -111,6 +114,33 @@ services:
       timeout: 5s
       retries: 15 # KRaft startup is slower than Postgres/Redis - more retries, not a longer interval
 
+  # vault-seed: one-shot container, runs scripts/seed-vault.sh once against the already-healthy
+  # Vault dev server, then exits 0 (PLAN.md Phase 12). Reuses the hashicorp/vault image purely for
+  # its bundled `vault` CLI - not a long-running service. The 4 app services below gate on this via
+  # `condition: service_completed_successfully` rather than the Makefile racing a host-side seed
+  # script against container startup - Compose's own dependency graph is what guarantees secrets
+  # exist in Vault before any service that needs them tries to fetch them at boot.
+  vault-seed:
+    image: hashicorp/vault:latest
+    container_name: vault-seed
+    depends_on:
+      vault:
+        condition: service_healthy
+    environment:
+      VAULT_ADDR: http://vault:8200
+      VAULT_TOKEN: ${VAULT_DEV_ROOT_TOKEN} # dev-mode root token - demo-only, never production (SPEC.md)
+      # The exact same values scripts/seed-secrets.sh already generated into .env for
+      # docker-compose.yaml's own ${...} substitution elsewhere in this file (PLAN.md Phase 12
+      # explicitly requires one generation source, not a second independent one).
+      POSTGRES_AUTHORIZER_PASSWORD: ${POSTGRES_AUTHORIZER_PASSWORD}
+      POSTGRES_CLEARING_PASSWORD: ${POSTGRES_CLEARING_PASSWORD}
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+      KAFKA_CLIENT_USERNAME: ${KAFKA_CLIENT_USERNAME}
+      KAFKA_CLIENT_PASSWORD: ${KAFKA_CLIENT_PASSWORD}
+    volumes:
+      - ./scripts/seed-vault.sh:/seed-vault.sh:ro
+    entrypoint: ["/bin/sh", "/seed-vault.sh"]
+
   merchant-api-region-a:
     build:
       context: .
@@ -122,7 +152,12 @@ services:
       AUTHORIZER_BASE_URL: http://payment-network-authorizer:8090
       REDIS_HOST: redis
       REDIS_PORT: 6379
-      REDIS_PASSWORD: ${REDIS_PASSWORD}
+      # No REDIS_PASSWORD here any more (Phase 9 -> Phase 12) - application.yml now sources it from
+      # Vault (secret/merchant-api's redis.password key) via the VAULT_* vars below instead.
+      VAULT_ENABLED: "true"
+      VAULT_CONFIG_IMPORT: "vault://"
+      VAULT_ADDR: http://vault:8200
+      VAULT_TOKEN: ${VAULT_DEV_ROOT_TOKEN}
     ports:
       - "${MERCHANT_API_REGION_A_PORT:-8081}:8081"
     depends_on:
@@ -130,6 +165,8 @@ services:
         condition: service_healthy
       payment-network-authorizer:
         condition: service_healthy
+      vault-seed:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD-SHELL", "wget --spider -q http://localhost:8081/actuator/health"] # no separate management port for merchant-api - health lives on the business port itself
       interval: 5s
@@ -147,7 +184,11 @@ services:
       AUTHORIZER_BASE_URL: http://payment-network-authorizer:8090
       REDIS_HOST: redis
       REDIS_PORT: 6379
-      REDIS_PASSWORD: ${REDIS_PASSWORD}
+      # No REDIS_PASSWORD here any more - see merchant-api-region-a's comment above, same reasoning.
+      VAULT_ENABLED: "true"
+      VAULT_CONFIG_IMPORT: "vault://"
+      VAULT_ADDR: http://vault:8200
+      VAULT_TOKEN: ${VAULT_DEV_ROOT_TOKEN}
     ports:
       - "${MERCHANT_API_REGION_B_PORT:-8082}:8082"
     depends_on:
@@ -155,6 +196,8 @@ services:
         condition: service_healthy
       payment-network-authorizer:
         condition: service_healthy
+      vault-seed:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD-SHELL", "wget --spider -q http://localhost:8082/actuator/health"]
       interval: 5s
@@ -168,16 +211,17 @@ services:
     container_name: payment-network-authorizer # PLAN.md D14 - chaos.sh's admin-endpoint flags reach this via its published management port
     environment:
       DB_URL: jdbc:postgresql://postgres:5432/authorizer_db
-      DB_USERNAME: authorizer
-      DB_PASSWORD: ${POSTGRES_AUTHORIZER_PASSWORD}
+      # No DB_USERNAME/DB_PASSWORD or KAFKA_SASL_JAAS_CONFIG here any more (Phase 9 -> Phase 12) -
+      # application.yml now sources db.username/db.password and kafka.sasl.username/password from
+      # Vault (secret/payment-network-authorizer) via the VAULT_* vars below instead.
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       KAFKA_SECURITY_PROTOCOL: SASL_PLAINTEXT # D16 - never PLAINTEXT once real infra exists, unlike the localhost-dev default in application.yml
-      KAFKA_SASL_JAAS_CONFIG: >-
-        org.apache.kafka.common.security.plain.PlainLoginModule required
-        username="${KAFKA_CLIENT_USERNAME}"
-        password="${KAFKA_CLIENT_PASSWORD}";
       SERVER_PORT: 8090
       MANAGEMENT_PORT: 9090
+      VAULT_ENABLED: "true"
+      VAULT_CONFIG_IMPORT: "vault://"
+      VAULT_ADDR: http://vault:8200
+      VAULT_TOKEN: ${VAULT_DEV_ROOT_TOKEN}
     ports:
       - "${AUTHORIZER_PORT:-8090}:8090"
       # Management port IS published to the host - flagged during Phase 8: chaos.sh's
@@ -189,6 +233,8 @@ services:
         condition: service_healthy
       kafka:
         condition: service_healthy
+      vault-seed:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD-SHELL", "wget --spider -q http://localhost:9090/health"] # actuator health lives on the management port here, base-path "/" (application.yml)
       interval: 5s
@@ -202,16 +248,16 @@ services:
     container_name: network-clearing-processor # PLAN.md D14
     environment:
       DB_URL: jdbc:postgresql://postgres:5432/clearing_db
-      DB_USERNAME: clearing
-      DB_PASSWORD: ${POSTGRES_CLEARING_PASSWORD}
+      # No DB_USERNAME/DB_PASSWORD or KAFKA_SASL_JAAS_CONFIG here any more - see
+      # payment-network-authorizer's comment above, same reasoning (secret/network-clearing-processor).
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       KAFKA_SECURITY_PROTOCOL: SASL_PLAINTEXT
-      KAFKA_SASL_JAAS_CONFIG: >-
-        org.apache.kafka.common.security.plain.PlainLoginModule required
-        username="${KAFKA_CLIENT_USERNAME}"
-        password="${KAFKA_CLIENT_PASSWORD}";
       SERVER_PORT: 8091
       MANAGEMENT_PORT: 9091
+      VAULT_ENABLED: "true"
+      VAULT_CONFIG_IMPORT: "vault://"
+      VAULT_ADDR: http://vault:8200
+      VAULT_TOKEN: ${VAULT_DEV_ROOT_TOKEN}
     ports:
       - "${CLEARING_PORT:-8091}:8091"
       - "${CLEARING_MANAGEMENT_PORT:-9091}:9091" # same host-exposure reasoning as the authorizer above
@@ -220,6 +266,8 @@ services:
         condition: service_healthy
       kafka:
         condition: service_healthy
+      vault-seed:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD-SHELL", "wget --spider -q http://localhost:9091/health"]
       interval: 5s
@@ -239,7 +287,12 @@ services:
       merchant-api-region-b:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "wget --spider -q http://localhost:8080/nginx-health"] # a dedicated static location (router/nginx.conf) - doesn't depend on merchant-api being reachable, unlike proxying through "/"
+      # 127.0.0.1, not localhost: nginx's "listen 8080" is IPv4-only, but this image resolves
+      # "localhost" to ::1 (IPv6) first, so wget hit "connection refused" against a port nginx was
+      # never listening on there - the JVM services' healthchecks don't hit this because Spring
+      # Boot's embedded server binds both stacks by default. A dedicated static location
+      # (router/nginx.conf) - doesn't depend on merchant-api being reachable, unlike proxying "/".
+      test: ["CMD-SHELL", "wget --spider -q http://127.0.0.1:8080/nginx-health"]
       interval: 5s
       timeout: 5s
       retries: 10

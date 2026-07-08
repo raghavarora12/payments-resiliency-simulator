@@ -13,6 +13,14 @@ Written so a reader with no prior context on this repo can follow the reasoning.
 
 The choice made, stated plainly.
 
+## Rationale
+
+Rationale behind the decision and why its the right choice
+
+## Options Considered
+
+Brief summary of alternatives evaluated and why they were rejected
+
 ## Consequences
 
 What becomes easier or harder as a result - including the honest tradeoffs, not just the benefits.

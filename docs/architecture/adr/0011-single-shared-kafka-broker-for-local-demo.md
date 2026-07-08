@@ -2,7 +2,11 @@
 
 ## Status
 
-Accepted for the local demo topology (Phase 9); does not supersede ADR-0001's production-intent design
+Accepted for the local demo topology (Phase 9); does not supersede ADR-0001's production-intent
+design. Live-verified: the full stack (all 9 non-Vault services) came up healthy simultaneously,
+SASL_PLAIN auth was confirmed both accepting valid credentials and rejecting invalid ones against
+the real broker, and a complete `POST /payments` → outbox → Kafka → settlement flow was proven
+end-to-end through the real compose stack with a traceable `correlationId`.
 
 ## Context
 

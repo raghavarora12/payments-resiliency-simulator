@@ -13,8 +13,8 @@ import java.time.Instant;
 
 /**
  * JPA entity for the {@code settlement} table - one row per {@code requestId}, written once by
- * {@code ClearingService} after a {@code PaymentAuthorized} event is either successfully cleared
- * or its retries against the mock clearing network are exhausted (PLAN.md D11's status-column
+ * {@code ClearingService} after a {@code PaymentAuthorized} event is either successfully cleared or
+ * its retries against the mock clearing network are exhausted (PLAN.md D11's status-column
  * dead-letter).
  */
 @Entity

@@ -20,8 +20,8 @@ import org.springframework.stereotype.Service;
  * write and the Kafka offset commit doesn't double-clear a payment. A mock-network failure that
  * survives {@code MockClearingNetworkClient}'s {@code @Retry} is recorded as a {@code FAILED}
  * settlement (PLAN.md D11) rather than thrown further - only a genuine persistence failure
- * propagates uncaught, since {@code PaymentAuthorizedListener} relies on that to avoid acknowledging
- * the record during a database outage.
+ * propagates uncaught, since {@code PaymentAuthorizedListener} relies on that to avoid
+ * acknowledging the record during a database outage.
  */
 @Service
 public class ClearingService {

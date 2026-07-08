@@ -1,21 +1,29 @@
-# Real Vault wiring lands in Phase 12 once docker-compose.yaml (Phase 9) provides real hosts,
-# ports, and credentials. Postgres/Kafka defaults below (localhost, D2's ports) are what you get
-# running this service directly against a local `docker run postgres`/Kafka for development -
-# unauthenticated, since D16's SASL_PLAIN/requirepass credentials don't exist outside Phase 9's
-# compose stack either.
+# Docker Compose service names/ports are per PLAN.md D2. Postgres/Kafka defaults below (localhost,
+# D2's ports, unauthenticated) are what you get running this service directly against a local
+# `docker run postgres`/Kafka for development - Vault only comes into play under
+# docker-compose.yaml, which sets VAULT_ENABLED=true (Phase 12).
 spring:
   application:
     name: network-clearing-processor
+  # See merchant-api's application.yml for why this is spring.config.import (config-data loader),
+  # not a legacy bootstrap.yml.
+  config:
+    import: ${VAULT_CONFIG_IMPORT:}
   cloud:
     vault:
-      # spring-cloud-starter-vault-config is on the classpath already (Phase 2, for Phase 12's
-      # real wiring) but without a token/address configured it fails fast at startup trying to
-      # authenticate - disabled until Phase 12 actually wires up Vault.
-      enabled: false
+      # Disabled by default so `bootRun` works standalone without Vault running (Phase 5a's
+      # reasoning still holds) - docker-compose.yaml flips VAULT_ENABLED=true. When enabled, fetches
+      # from Vault KV v2 at secret/network-clearing-processor (the default per-application context).
+      enabled: ${VAULT_ENABLED:false}
+      uri: ${VAULT_ADDR:http://localhost:8200}
+      token: ${VAULT_TOKEN:} # dev-mode root token - demo-only, never production (SPEC.md)
   datasource:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/clearing_db}
-    username: ${DB_USERNAME:clearing}
-    password: ${DB_PASSWORD:clearing}
+    # Vault-sourced (secret/network-clearing-processor's db.username/db.password, D10's
+    # least-privilege role) once Vault is enabled; defaults preserve the unauthenticated local
+    # `docker run postgres` dev path (Phase 5a) rather than a new behavior for that case.
+    username: ${db.username:clearing}
+    password: ${db.password:clearing}
     hikari:
       # Fails fast on a dead DB instead of hanging - same reasoning as payment-network-authorizer's
       # Phase 5d tuning, though here it mostly matters for GET /settlements; the Kafka listener's
@@ -36,11 +44,17 @@ spring:
       key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
       value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
     properties:
-      # D16's SASL_PLAIN credentials are sourced from Vault in the real compose stack (Phase 9/12);
-      # PLAINTEXT + an empty JAAS config is what a local, unauthenticated Kafka expects instead.
+      # D16's SASL_PLAIN credentials are Vault-sourced (secret/network-clearing-processor's
+      # kafka.sasl.username/kafka.sasl.password keys) once Vault is enabled; PLAINTEXT + the
+      # unset-default empty username/password below is what a local, unauthenticated Kafka expects
+      # instead - inert under PLAINTEXT since no SASL handshake happens at all (same reasoning as
+      # payment-network-authorizer's application.yml).
       security.protocol: ${KAFKA_SECURITY_PROTOCOL:PLAINTEXT}
       sasl.mechanism: PLAIN
-      sasl.jaas.config: ${KAFKA_SASL_JAAS_CONFIG:}
+      sasl.jaas.config: >-
+        org.apache.kafka.common.security.plain.PlainLoginModule required
+        username="${kafka.sasl.username:}"
+        password="${kafka.sasl.password:}";
 
 server:
   port: ${SERVER_PORT:8091}

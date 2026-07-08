@@ -21,8 +21,8 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /**
- * Proves {@link AuthorizationPersistenceService#persist} is actually atomic against a real
- * Postgres (PLAN.md Phase 5e's "outbox-write-in-one-transaction test") - {@link
+ * Proves {@link AuthorizationPersistenceService#persist} is actually atomic against a real Postgres
+ * (PLAN.md Phase 5e's "outbox-write-in-one-transaction test") - {@link
  * AuthorizationPersistenceServiceTest} already covers, with mocks, that both {@code save()} calls
  * happen, but a mock can't prove that a failure on one row rolls back the other. Scheduling is
  * pushed out to effectively never (a huge poll-interval) so {@link OutboxPublisher} doesn't reach

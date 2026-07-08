@@ -1,20 +1,34 @@
-# Real Vault-sourced Redis credentials and Docker Compose service names land in Phase 12/9 - the
-# defaults below (localhost, no password) are what you get running this service directly against
-# a local `docker run redis` for development, per PLAN.md D2's port numbers.
+# Docker Compose service names/ports are per PLAN.md D2. The Vault-related defaults below
+# (VAULT_ENABLED=false, empty config-import) are what you get running this service directly against
+# a local `docker run redis` for development, unauthenticated - Vault only comes into play under
+# docker-compose.yaml, which sets VAULT_ENABLED=true (Phase 12).
 spring:
   application:
     name: merchant-api
+  # spring.config.import is what actually triggers Spring Cloud Vault's config-data loader - the
+  # modern replacement for a bootstrap.yml (Spring Cloud dropped the bootstrap-context-by-default
+  # behavior after the 2020.0 train; pulling in spring-cloud-starter-bootstrap just to keep writing
+  # a legacy bootstrap.yml would be an extra dependency for no benefit over this). Left empty by
+  # default - Boot treats a blank import as a no-op, so local `bootRun` without Docker/Vault is
+  # unaffected; docker-compose.yaml sets VAULT_CONFIG_IMPORT=vault:// for the real path.
+  config:
+    import: ${VAULT_CONFIG_IMPORT:}
   cloud:
     vault:
-      # spring-cloud-starter-vault-config is on the classpath already (Phase 2, for Phase 12's
-      # real wiring) but without a token/address configured it fails fast at startup trying to
-      # authenticate - disabled until Phase 12 actually wires up Vault.
-      enabled: false
+      # Disabled by default so `bootRun` works standalone without Vault running (Phase 5a's
+      # reasoning still holds) - docker-compose.yaml flips VAULT_ENABLED=true. When enabled, fetches
+      # from Vault KV v2 at secret/merchant-api (Spring Cloud Vault's default per-application
+      # context, since spring.application.name above already matches - no extra config needed).
+      enabled: ${VAULT_ENABLED:false}
+      uri: ${VAULT_ADDR:http://localhost:8200}
+      token: ${VAULT_TOKEN:} # dev-mode root token - demo-only, never production (SPEC.md)
   data:
     redis:
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:6379}
-      password: ${REDIS_PASSWORD:}
+      # Vault-sourced (secret/merchant-api's redis.password key, written by scripts/seed-vault.sh)
+      # once Vault is enabled; empty default preserves the unauthenticated local-Redis dev path.
+      password: ${redis.password:}
       connect-timeout: 1s
       timeout: 2s
 

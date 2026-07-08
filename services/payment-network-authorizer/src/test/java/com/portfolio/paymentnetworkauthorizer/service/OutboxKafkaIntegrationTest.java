@@ -25,9 +25,9 @@ import org.testcontainers.kafka.KafkaContainer;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /**
- * End-to-end proof (PLAN.md Phase 5e) that an APPROVED authorization actually lands on the
- * correct region's Kafka topic with the {@code correlationId} header set, against a real Postgres
- * and a real Kafka broker rather than mocks - {@link AuthorizationServiceTest} and {@link
+ * End-to-end proof (PLAN.md Phase 5e) that an APPROVED authorization actually lands on the correct
+ * region's Kafka topic with the {@code correlationId} header set, against a real Postgres and a
+ * real Kafka broker rather than mocks - {@link AuthorizationServiceTest} and {@link
  * OutboxPublisherTest} already cover the same routing/header logic in isolation with mocked
  * repositories/{@code KafkaTemplate}. Deliberately calls {@link OutboxPublisher#drain()} directly
  * instead of waiting on its {@code @Scheduled} cadence, so the test isn't racing a timer.
@@ -83,11 +83,16 @@ class OutboxKafkaIntegrationTest {
   private ConsumerRecord<String, String> consumeOne(String topic) {
     Map<String, Object> consumerProps =
         Map.of(
-            ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, KAFKA.getBootstrapServers(),
-            ConsumerConfig.GROUP_ID_CONFIG, "outbox-kafka-integration-test",
-            ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest",
-            ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class,
-            ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class);
+            ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG,
+            KAFKA.getBootstrapServers(),
+            ConsumerConfig.GROUP_ID_CONFIG,
+            "outbox-kafka-integration-test",
+            ConsumerConfig.AUTO_OFFSET_RESET_CONFIG,
+            "earliest",
+            ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG,
+            StringDeserializer.class,
+            ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG,
+            StringDeserializer.class);
     try (KafkaConsumer<String, String> consumer = new KafkaConsumer<>(consumerProps)) {
       consumer.subscribe(List.of(topic));
       ConsumerRecords<String, String> records = consumer.poll(Duration.ofSeconds(15));
