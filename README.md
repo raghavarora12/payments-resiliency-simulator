@@ -75,7 +75,7 @@ make demo                                          # bring up every service, run
 A real run of this exact sequence produced **16 passed, 0 failed** for the full duration, spanning
 the moment region-a was killed and the moment it was restored - the router's passive health checks
 plus `proxy_next_upstream` retried every in-flight request against region-b transparently, with
-zero client-visible errors. [`docs/test-reports/phase-15-verification.html`](docs/test-reports/phase-15-verification.html)
+zero client-visible errors. [`docs/test-reports/final-verification.html`](docs/test-reports/final-verification.html)
 has the full run-by-run evidence for all seven patterns, including the two real bugs this pass
 caught, root-caused, and fixed.
 
