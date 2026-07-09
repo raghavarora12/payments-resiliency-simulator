@@ -1,0 +1,250 @@
+<title>Test Coverage Report — Payments Resiliency Simulator</title>
+<style>
+  :root {
+    --bg: #F3F5F7; --surface: #FFFFFF; --surface-2: #EDF0F3; --border: #D7DEE5;
+    --text: #131821; --text-muted: #5B6673; --accent: #C97F1B; --accent-soft: rgba(201, 127, 27, 0.10);
+    --accent-strong: #8F5A0F; --success: #16A34A; --success-soft: rgba(22, 163, 74, 0.10);
+    --danger: #DC2626; --danger-soft: rgba(220, 38, 38, 0.08);
+    --shadow: 0 1px 2px rgba(20, 24, 30, 0.06), 0 8px 24px rgba(20, 24, 30, 0.05);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0A0E13; --surface: #121821; --surface-2: #1A222D; --border: #26313D;
+      --text: #E3E9EF; --text-muted: #8492A0; --accent: #F2A93B; --accent-soft: rgba(242, 169, 61, 0.12);
+      --accent-strong: #FFC876; --success: #4ADE80; --success-soft: rgba(74, 222, 128, 0.12);
+      --danger: #F87171; --danger-soft: rgba(248, 113, 113, 0.12);
+      --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 28px rgba(0, 0, 0, 0.35);
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0A0E13; --surface: #121821; --surface-2: #1A222D; --border: #26313D;
+    --text: #E3E9EF; --text-muted: #8492A0; --accent: #F2A93B; --accent-soft: rgba(242, 169, 61, 0.12);
+    --accent-strong: #FFC876; --success: #4ADE80; --success-soft: rgba(74, 222, 128, 0.12);
+    --danger: #F87171; --danger-soft: rgba(248, 113, 113, 0.12);
+    --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 28px rgba(0, 0, 0, 0.35);
+  }
+  :root[data-theme="light"] {
+    --bg: #F3F5F7; --surface: #FFFFFF; --surface-2: #EDF0F3; --border: #D7DEE5;
+    --text: #131821; --text-muted: #5B6673; --accent: #C97F1B; --accent-soft: rgba(201, 127, 27, 0.10);
+    --accent-strong: #8F5A0F; --success: #16A34A; --success-soft: rgba(22, 163, 74, 0.10);
+    --danger: #DC2626; --danger-soft: rgba(220, 38, 38, 0.08);
+    --shadow: 0 1px 2px rgba(20, 24, 30, 0.06), 0 8px 24px rgba(20, 24, 30, 0.05);
+  }
+  * { box-sizing: border-box; }
+  body { background: var(--bg); color: var(--text); font-family: ui-sans-serif, "Segoe UI", "Helvetica Neue", Arial, sans-serif; line-height: 1.55; -webkit-font-smoothing: antialiased; }
+  .page { max-width: 920px; margin: 0 auto; padding: 56px 24px 96px; }
+  .mono { font-family: ui-monospace, "Cascadia Code", "SF Mono", Consolas, monospace; font-variant-numeric: tabular-nums; }
+  .eyebrow { font-family: ui-monospace, "Cascadia Code", "SF Mono", Consolas, monospace; font-size: 12px; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; color: var(--accent); margin: 0 0 14px; }
+  h1 { font-size: clamp(28px, 4vw, 38px); font-weight: 700; letter-spacing: -0.01em; margin: 0 0 12px; text-wrap: balance; }
+  .lede { font-size: 16px; color: var(--text-muted); max-width: 70ch; margin: 0 0 28px; }
+  .run-meta { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 40px; }
+  .meta-chip { display: inline-flex; align-items: baseline; gap: 6px; padding: 6px 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; font-size: 13px; }
+  .meta-chip .k { color: var(--text-muted); }
+  .meta-chip .v { font-family: ui-monospace, "Cascadia Code", "SF Mono", Consolas, monospace; font-weight: 600; }
+  section { margin-bottom: 52px; }
+  h2 { font-size: 13px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-muted); margin: 0 0 20px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+  .tile-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+  .tile { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 18px 18px 16px; }
+  .tile .num { font-size: 26px; font-weight: 700; font-family: ui-monospace, "Cascadia Code", "SF Mono", Consolas, monospace; }
+  .tile .num.good { color: var(--success); }
+  .tile .num.warn { color: var(--accent); }
+  .tile .delta { font-size: 12.5px; color: var(--success); font-weight: 600; margin-top: 2px; }
+  .tile .label { font-size: 12.5px; color: var(--text-muted); margin-top: 4px; }
+  table.cov { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  table.cov th { text-align: left; font-size: 11.5px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--text-muted); padding: 8px 12px; border-bottom: 1px solid var(--border); }
+  table.cov td { padding: 10px 12px; border-bottom: 1px solid var(--border); }
+  table.cov tr:last-child td { border-bottom: none; }
+  table.cov .before { color: var(--text-muted); }
+  table.cov .after { color: var(--success); font-weight: 700; }
+  table.cov .flat { color: var(--text-muted); }
+  .code-card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; margin-bottom: 12px; }
+  .code-card .label { padding: 8px 14px; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-muted); border-bottom: 1px solid var(--border); }
+  .code-card pre { margin: 0; padding: 12px 14px; overflow-x: auto; font-family: ui-monospace, "Cascadia Code", "SF Mono", Consolas, monospace; font-size: 12px; line-height: 1.55; }
+  .code-card .s { color: var(--success); }
+  .code-card .d { color: var(--danger); }
+  .callout { background: var(--surface); border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: 6px; padding: 14px 18px; font-size: 13.5px; color: var(--text-muted); margin-bottom: 12px; }
+  .callout strong { color: var(--text); }
+  .callout.open { border-left-color: var(--danger); }
+  .checklist { list-style: none; margin: 0; padding: 0; font-size: 13.5px; }
+  .checklist li { display: flex; gap: 8px; padding: 6px 0; color: var(--text-muted); }
+  .checklist li::before { content: "✓"; color: var(--success); font-weight: 700; flex-shrink: 0; }
+  .openlist { list-style: none; margin: 0; padding: 0; font-size: 13.5px; }
+  .openlist li { display: flex; gap: 8px; padding: 6px 0; color: var(--text-muted); }
+  .openlist li::before { content: "○"; color: var(--accent); font-weight: 700; flex-shrink: 0; }
+  .filelist { list-style: none; margin: 0; padding: 0; font-size: 13px; }
+  .filelist li { padding: 5px 0; font-family: ui-monospace, "Cascadia Code", "SF Mono", Consolas, monospace; color: var(--text-muted); }
+  .filelist li .new { color: var(--success); font-weight: 700; margin-right: 6px; }
+  .filelist li .ext { color: var(--accent); font-weight: 700; margin-right: 6px; }
+  footer { margin-top: 60px; padding-top: 20px; border-top: 1px solid var(--border); font-size: 12.5px; color: var(--text-muted); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+</style>
+
+<div class="page">
+
+  <p class="eyebrow">Test Coverage · JaCoCo · All 3 Services</p>
+  <h1>Test Coverage — Current State</h1>
+  <p class="lede">
+    Repo-wide coverage as it stands today, measured with JaCoCo (newly added to the build - none
+    existed before this pass). 111 test methods across three services, unit and Testcontainers
+    integration tests together, all passing. Includes what changed in this pass, and an honest list
+    of what's still open - including two gaps found while compiling this report that weren't part
+    of the original ask.
+  </p>
+
+  <div class="run-meta">
+    <span class="meta-chip"><span class="k">date</span><span class="v">2026-07-09</span></span>
+    <span class="meta-chip"><span class="k">tool</span><span class="v">JaCoCo (newly added to build.gradle.kts)</span></span>
+    <span class="meta-chip"><span class="k">command</span><span class="v">./gradlew clean test jacocoTestReport</span></span>
+    <span class="meta-chip"><span class="k">full clean run time</span><span class="v">12m 44s</span></span>
+    <span class="meta-chip"><span class="k">tests run</span><span class="v">111</span></span>
+  </div>
+
+  <section>
+    <h2>Repo-wide summary</h2>
+    <div class="tile-grid">
+      <div class="tile"><div class="num good">93.6%</div><div class="label">aggregate line coverage, all 3 services</div></div>
+      <div class="tile"><div class="num good">92.6%</div><div class="label">aggregate branch coverage</div></div>
+      <div class="tile"><div class="num good">111</div><div class="label">test methods, unit + integration</div></div>
+      <div class="tile"><div class="num warn">12m 44s</div><div class="label">full clean test+coverage run, all 3 services</div></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Per-service coverage</h2>
+    <div style="overflow-x:auto;">
+    <table class="cov">
+      <thead><tr><th>Service</th><th>Line</th><th>Branch</th><th>Method</th><th>Class</th><th>Tests</th></tr></thead>
+      <tbody>
+        <tr><td><strong>merchant-api</strong></td><td class="after">94.6%</td><td>86.4%</td><td>95.3%</td><td>96.0%</td><td>44</td></tr>
+        <tr><td><strong>payment-network-authorizer</strong></td><td class="after">91.9%</td><td>96.6%</td><td>88.1%</td><td>100%</td><td>37</td></tr>
+        <tr><td><strong>network-clearing-processor</strong></td><td class="flat">94.4%</td><td>94.1%</td><td>91.2%</td><td>100%</td><td>30</td></tr>
+      </tbody>
+    </table>
+    </div>
+  </section>
+
+  <section>
+    <h2>What changed in this pass</h2>
+    <p class="lede" style="margin-bottom:16px;">Two asks: get merchant-api's line coverage past 85%, and close the authorizer's <span class="mono">CardTokenMasker</span> gap - a security-relevant utility with zero direct test coverage. Every uncovered line was identified from JaCoCo's own line-level report before writing anything, not guessed at.</p>
+    <div class="tile-grid" style="margin-bottom:20px;">
+      <div class="tile">
+        <div class="num good">94.6%</div>
+        <div class="delta">+20.2 pts</div>
+        <div class="label">merchant-api line coverage (was 74.4%)</div>
+      </div>
+      <div class="tile">
+        <div class="num good">100%</div>
+        <div class="delta">+100 pts</div>
+        <div class="label">authorizer's CardTokenMasker (was 0%)</div>
+      </div>
+      <div class="tile">
+        <div class="num good">15</div>
+        <div class="label">new test methods added, 0 removed, 0 broken</div>
+      </div>
+    </div>
+
+    <div class="code-card">
+      <div class="label">GlobalExceptionHandlerTest.java (merchant-api, new file) — biggest single gap</div>
+      <pre>Before: <span class="d">29.2% (7/24 lines)</span> — no test file existed at all for this class
+After:  <span class="s">100%</span> — all 9 @ExceptionHandler methods verified: correct HTTP status
+        + correct ErrorCode for validation, idempotency conflict, payment-not-found,
+        Redis-unavailable, authorization-timeout, authorization-unavailable, generic
+        processing failure, rate-limit, unmatched-route, and the catch-all handler.</pre>
+    </div>
+
+    <div class="code-card">
+      <div class="label">AuthorizerClientTest.java — 4 new tests</div>
+      <pre>Before: <span class="d">67.7% (21/31 lines)</span> — getAuthorization() had almost no coverage;
+        neither branch of translateConnectivityException() was exercised
+After:  <span class="s">100%</span> — added: getAuthorization() success path, getAuthorization()
+        non-404 status translation, a real ConnectException → AuthorizationUnavailableException
+        test, and a real IOException (timeout) → AuthorizationTimeoutException test</pre>
+    </div>
+
+    <div class="code-card">
+      <div class="label">IdempotencyRepositoryTest.java — 2 new tests</div>
+      <pre>Before: <span class="d">75.0% (18/24 lines)</span>
+After:  <span class="s">91.7% (22/24 lines)</span> — added: a corrupt-stored-record test (real
+        malformed JSON through the real Jackson mapper, confirming it surfaces as a processing
+        failure rather than a silent cache miss) and a Redis-write-failure fail-closed test.</pre>
+    </div>
+
+    <div class="code-card">
+      <div class="label">PaymentControllerTest.java, AuthorizeRequestTest.java, PaymentRequestTest.java (merchant-api)</div>
+      <pre>PaymentController: GET /payments/{id} happy path had zero direct test - added.
+AuthorizeRequest / PaymentRequest: toString()'s CardTokenMasker call site was untested -
+added tests confirming the masked form appears and the raw token never does.</pre>
+    </div>
+
+    <div class="code-card">
+      <div class="label">payment-network-authorizer: CardTokenMaskerTest.java (new file)</div>
+      <pre>Before: <span class="d">0% - no test file existed</span> (merchant-api's identical utility already had one)
+After:  <span class="s">100%</span> - same two cases as merchant-api's version: masks to last 4 chars,
+        masks completely when the token is too short or null</pre>
+    </div>
+  </section>
+
+  <section>
+    <h2>Open gaps — found while compiling this report, not yet fixed</h2>
+    <p class="lede" style="margin-bottom:16px;">This pass only touched merchant-api and one class in the authorizer. Pulling the full repo-wide picture surfaced the same shape of gap in the other two services, unaddressed - listed here rather than left out because they weren't the original ask.</p>
+    <ul class="openlist">
+      <li><strong>payment-network-authorizer's own <span class="mono">GlobalExceptionHandler</span> is at 61.5% (8/13 lines)</strong> - the same "no dedicated handler test" pattern merchant-api had before this pass, just not yet fixed here.</li>
+      <li><strong>network-clearing-processor's <span class="mono">GlobalExceptionHandler</span> is at 76.9% (10/13 lines)</strong> - same pattern, third service.</li>
+      <li><strong>payment-network-authorizer's own <span class="mono">AuthorizeRequest.toString()</span> masking is untested (33.3%, 1/3 lines)</strong> - the exact gap fixed in merchant-api's copy of this class, not yet mirrored to the authorizer's own request DTO.</li>
+      <li><strong><span class="mono">MockAuthNetworkClient</span> (84.6%) and <span class="mono">MockClearingNetworkClient</span> (81.8%)</strong> - both have randomized latency/failure-rate branches that aren't fully deterministic under a plain unit test; the untested branches are edge cases in the randomization, not core logic.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Deliberately left uncovered, and why</h2>
+    <ul class="checklist">
+      <li><strong>Every service's <span class="mono">*Application.main()</span> and merchant-api's <span class="mono">AuthorizerClientConfig</span></strong> - Spring Boot bootstrap and <span class="mono">@Configuration</span> bean-factory boilerplate. Exercised every time the app starts (verified live throughout Phase 15); not meaningfully testable in isolation without duplicating the Spring context.</li>
+      <li><strong>merchant-api <span class="mono">IdempotencyService</span>'s <span class="mono">NoSuchAlgorithmException</span> branch</strong> - the code's own comment documents this as unreachable (SHA-256 is a mandatory JDK algorithm). Testing it would mean mocking <span class="mono">MessageDigest.getInstance</span> statically for zero real risk reduction.</li>
+      <li><strong>merchant-api <span class="mono">IdempotencyRepository.save()</span>'s Jackson serialization-failure branch</strong> - genuinely difficult to trigger with the real Jackson mapper against plain immutable records, and forcing it via a mocked <span class="mono">ObjectMapper</span> would test the mock's behavior more than the code's.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>New/changed files this pass</h2>
+    <ul class="filelist">
+      <li><span class="new">new</span>services/merchant-api/.../exception/GlobalExceptionHandlerTest.java</li>
+      <li><span class="new">new</span>services/merchant-api/.../model/AuthorizeRequestTest.java</li>
+      <li><span class="new">new</span>services/merchant-api/.../model/PaymentRequestTest.java</li>
+      <li><span class="new">new</span>services/payment-network-authorizer/.../model/CardTokenMaskerTest.java</li>
+      <li><span class="ext">ext</span>services/merchant-api/.../service/AuthorizerClientTest.java (+4 tests)</li>
+      <li><span class="ext">ext</span>services/merchant-api/.../repository/IdempotencyRepositoryTest.java (+2 tests)</li>
+      <li><span class="ext">ext</span>services/merchant-api/.../controller/PaymentControllerTest.java (+1 test)</li>
+      <li><span class="ext">ext</span>build.gradle.kts (JaCoCo plugin + jacocoTestReport task, applied to all 3 subprojects)</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Timing</h2>
+    <div class="callout">
+      <strong>12 minutes 44 seconds</strong> for a full <span class="mono">./gradlew clean test jacocoTestReport</span>
+      across all 3 services - measured directly (Gradle's own reported build time, corroborated by
+      wall-clock <span class="mono">time</span>), not estimated. This is a clean run with no build
+      cache: full recompile of all 3 modules plus every unit and Testcontainers-backed integration
+      test, run sequentially rather than in parallel (<span class="mono">maxParallelForks = 1</span>,
+      a deliberate setting in <span class="mono">build.gradle.kts</span> - this dev machine hit real
+      out-of-memory crashes running Testcontainers tests concurrently in earlier phases). The
+      slowest contributors are the Kafka-backed integration tests
+      (<span class="mono">OutboxKafkaIntegrationTest</span> in the authorizer,
+      <span class="mono">PaymentAuthorizedKafkaIntegrationTest</span> in the clearing processor) -
+      each spins up its own real Kafka broker container from scratch, and Kafka is consistently the
+      slowest thing to start in any Testcontainers suite. An incremental run (no <span class="mono">clean</span>,
+      only changed modules recompiled) is faster; this number is the honest worst case.
+    </div>
+  </section>
+
+  <div class="callout">
+    <strong>All 111 tests pass, full suite, all 3 services, coverage instrumentation on.</strong> Run via
+    <span class="mono">./gradlew test jacocoTestReport</span> from the repo root; per-service HTML
+    reports land at <span class="mono">services/&lt;name&gt;/build/reports/jacoco/test/html/index.html</span>.
+  </div>
+
+  <footer>
+    <span class="mono">./gradlew clean test jacocoTestReport</span>
+    <span>Payments Resiliency Simulator — illustrative sample, not a reproduction of any specific production system</span>
+  </footer>
+
+</div>

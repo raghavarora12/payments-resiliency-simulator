@@ -6,6 +6,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import com.portfolio.merchantapi.exception.IdempotencyStoreUnavailableException;
+import com.portfolio.merchantapi.exception.PaymentProcessingException;
 import com.portfolio.merchantapi.model.AuthorizationStatus;
 import com.portfolio.merchantapi.model.PaymentResponse;
 import java.time.Duration;
@@ -17,6 +18,7 @@ import org.springframework.dao.QueryTimeoutException;
 import org.springframework.data.redis.connection.RedisStandaloneConfiguration;
 import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.ValueOperations;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.utility.DockerImageName;
 import tools.jackson.databind.json.JsonMapper;
@@ -89,6 +91,44 @@ class IdempotencyRepositoryTest {
             brokenTemplate, JsonMapper.builder().build(), Duration.ofHours(24));
 
     assertThatThrownBy(() -> repository.find("any-request-id"))
+        .isInstanceOf(IdempotencyStoreUnavailableException.class);
+  }
+
+  @Test
+  void findSurfacesACorruptStoredRecordAsAProcessingFailureRatherThanACacheMiss() {
+    StringRedisTemplate templateWithCorruptValue = mock(StringRedisTemplate.class);
+    ValueOperations<String, String> ops = mock(ValueOperations.class);
+    when(templateWithCorruptValue.opsForValue()).thenReturn(ops);
+    when(ops.get("merchant-api:idempotency:req-corrupt")).thenReturn("not valid json {{{");
+    IdempotencyRepository repository =
+        new IdempotencyRepository(
+            templateWithCorruptValue, JsonMapper.builder().build(), Duration.ofHours(24));
+
+    assertThatThrownBy(() -> repository.find("req-corrupt"))
+        .isInstanceOf(PaymentProcessingException.class);
+  }
+
+  @Test
+  void saveFailsClosedWhenRedisIsUnreachable() {
+    StringRedisTemplate brokenTemplate = mock(StringRedisTemplate.class);
+    when(brokenTemplate.opsForValue())
+        .thenThrow(new QueryTimeoutException("Redis command timed out"));
+    IdempotencyRepository repository =
+        new IdempotencyRepository(
+            brokenTemplate, JsonMapper.builder().build(), Duration.ofHours(24));
+    PaymentResponse response =
+        new PaymentResponse(
+            "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            AuthorizationStatus.APPROVED,
+            null,
+            Instant.parse("2026-07-07T12:00:00Z"),
+            "corr-1");
+
+    assertThatThrownBy(
+            () ->
+                repository.save(
+                    "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                    new StoredPayment("deadbeef", response)))
         .isInstanceOf(IdempotencyStoreUnavailableException.class);
   }
 }

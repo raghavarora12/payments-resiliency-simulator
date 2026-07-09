@@ -173,3 +173,4 @@ vite.config.ts.timestamp-*
 
 # My custom exemptions
 review.md
+docs/social
