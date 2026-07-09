@@ -8,12 +8,15 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
+import com.portfolio.merchantapi.exception.AuthorizationTimeoutException;
 import com.portfolio.merchantapi.exception.AuthorizationUnavailableException;
 import com.portfolio.merchantapi.exception.PaymentNotFoundException;
 import com.portfolio.merchantapi.exception.PaymentProcessingException;
 import com.portfolio.merchantapi.model.AuthorizeRequest;
 import com.portfolio.merchantapi.model.AuthorizeResponse;
+import java.io.IOException;
 import java.math.BigDecimal;
+import java.net.ConnectException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpMethod;
@@ -91,5 +94,59 @@ class AuthorizerClientTest {
 
     assertThatThrownBy(() -> authorizerClient.authorize(request))
         .isInstanceOf(PaymentProcessingException.class);
+  }
+
+  @Test
+  void authorizeTranslatesAConnectionFailureToAuthorizationUnavailable() {
+    mockServer
+        .expect(requestTo(BASE_URL + "/internal/authorize"))
+        .andRespond(
+            request -> {
+              throw new ConnectException("Connection refused");
+            });
+    AuthorizeRequest request =
+        new AuthorizeRequest(
+            new BigDecimal("10.00"), "tok_synthetic_4242", "req-4", "region-a", "corr-4");
+
+    assertThatThrownBy(() -> authorizerClient.authorize(request))
+        .isInstanceOf(AuthorizationUnavailableException.class);
+  }
+
+  @Test
+  void getAuthorizationReturnsTheDecodedResponseOnSuccess() {
+    mockServer
+        .expect(requestTo(BASE_URL + "/internal/authorize/req-5"))
+        .andRespond(
+            withSuccess(
+                "{\"result\":\"DECLINED\",\"reason\":\"MOCK_NETWORK_DECLINED\","
+                    + "\"timestamp\":\"2026-07-07T12:00:00Z\"}",
+                MediaType.APPLICATION_JSON));
+
+    AuthorizeResponse response = authorizerClient.getAuthorization("req-5");
+
+    assertThat(response.result().name()).isEqualTo("DECLINED");
+  }
+
+  @Test
+  void getAuthorizationTranslatesANonNotFoundErrorToPaymentProcessingFailure() {
+    mockServer
+        .expect(requestTo(BASE_URL + "/internal/authorize/req-6"))
+        .andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE));
+
+    assertThatThrownBy(() -> authorizerClient.getAuthorization("req-6"))
+        .isInstanceOf(AuthorizationUnavailableException.class);
+  }
+
+  @Test
+  void getAuthorizationTranslatesATimeoutToAuthorizationTimeout() {
+    mockServer
+        .expect(requestTo(BASE_URL + "/internal/authorize/req-7"))
+        .andRespond(
+            request -> {
+              throw new IOException("Read timed out");
+            });
+
+    assertThatThrownBy(() -> authorizerClient.getAuthorization("req-7"))
+        .isInstanceOf(AuthorizationTimeoutException.class);
   }
 }

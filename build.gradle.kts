@@ -1,5 +1,6 @@
 import com.diffplug.gradle.spotless.SpotlessExtension
 import io.spring.gradle.dependencymanagement.dsl.DependencyManagementExtension
+import org.gradle.testing.jacoco.tasks.JacocoReport
 
 // Root build file for the payments-resiliency-simulator multi-module project (see
 // settings.gradle.kts for the module list). Plugins are declared here (with apply false, except
@@ -35,6 +36,12 @@ subprojects {
     apply(plugin = "org.springframework.boot")
     apply(plugin = "io.spring.dependency-management")
     apply(plugin = "com.diffplug.spotless")
+    // JaCoCo is bundled with Gradle itself (no version-catalog entry needed, unlike the community
+    // plugins above). `./gradlew test jacocoTestReport` produces both a human-readable HTML report
+    // (build/reports/jacoco/test/html/index.html per module) and a machine-readable XML report,
+    // covering unit tests and the Testcontainers-backed integration tests alike since both run
+    // through the same `test` task.
+    apply(plugin = "jacoco")
 
     configure<JavaPluginExtension> {
         toolchain { languageVersion.set(JavaLanguageVersion.of(17)) }
@@ -73,5 +80,13 @@ subprojects {
 
     tasks.named("build") {
         dependsOn(tasks.named("spotlessCheck"))
+    }
+
+    tasks.named<JacocoReport>("jacocoTestReport") {
+        dependsOn(tasks.named("test"))
+        reports {
+            xml.required.set(true)
+            html.required.set(true)
+        }
     }
 }

@@ -79,4 +79,14 @@ class PaymentControllerTest {
   void malformedPathIdOnGetIsRejected() throws Exception {
     mockMvc.perform(get("/payments/not-a-uuid")).andExpect(status().isBadRequest());
   }
+
+  @Test
+  void validGetRequestReturnsTheStoredResult() throws Exception {
+    when(paymentService.getPayment(anyString(), any()))
+        .thenReturn(
+            new PaymentResponse(
+                VALID_REQUEST_ID, AuthorizationStatus.APPROVED, null, Instant.now(), "corr-1"));
+
+    mockMvc.perform(get("/payments/" + VALID_REQUEST_ID)).andExpect(status().isOk());
+  }
 }
