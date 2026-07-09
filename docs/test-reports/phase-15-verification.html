@@ -1,0 +1,366 @@
+<title>Phase 15 Verification — Payments Resiliency Simulator</title>
+<style>
+  :root {
+    --bg: #F3F5F7;
+    --surface: #FFFFFF;
+    --surface-2: #EDF0F3;
+    --border: #D7DEE5;
+    --text: #131821;
+    --text-muted: #5B6673;
+    --accent: #C97F1B;
+    --accent-soft: rgba(201, 127, 27, 0.10);
+    --accent-strong: #8F5A0F;
+    --success: #16A34A;
+    --success-soft: rgba(22, 163, 74, 0.10);
+    --danger: #DC2626;
+    --danger-soft: rgba(220, 38, 38, 0.08);
+    --shadow: 0 1px 2px rgba(20, 24, 30, 0.06), 0 8px 24px rgba(20, 24, 30, 0.05);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0A0E13;
+      --surface: #121821;
+      --surface-2: #1A222D;
+      --border: #26313D;
+      --text: #E3E9EF;
+      --text-muted: #8492A0;
+      --accent: #F2A93B;
+      --accent-soft: rgba(242, 169, 61, 0.12);
+      --accent-strong: #FFC876;
+      --success: #4ADE80;
+      --success-soft: rgba(74, 222, 128, 0.12);
+      --danger: #F87171;
+      --danger-soft: rgba(248, 113, 113, 0.12);
+      --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 28px rgba(0, 0, 0, 0.35);
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0A0E13; --surface: #121821; --surface-2: #1A222D; --border: #26313D;
+    --text: #E3E9EF; --text-muted: #8492A0; --accent: #F2A93B; --accent-soft: rgba(242, 169, 61, 0.12);
+    --accent-strong: #FFC876; --success: #4ADE80; --success-soft: rgba(74, 222, 128, 0.12);
+    --danger: #F87171; --danger-soft: rgba(248, 113, 113, 0.12);
+    --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 28px rgba(0, 0, 0, 0.35);
+  }
+  :root[data-theme="light"] {
+    --bg: #F3F5F7; --surface: #FFFFFF; --surface-2: #EDF0F3; --border: #D7DEE5;
+    --text: #131821; --text-muted: #5B6673; --accent: #C97F1B; --accent-soft: rgba(201, 127, 27, 0.10);
+    --accent-strong: #8F5A0F; --success: #16A34A; --success-soft: rgba(22, 163, 74, 0.10);
+    --danger: #DC2626; --danger-soft: rgba(220, 38, 38, 0.08);
+    --shadow: 0 1px 2px rgba(20, 24, 30, 0.06), 0 8px 24px rgba(20, 24, 30, 0.05);
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    background: var(--bg); color: var(--text);
+    font-family: ui-sans-serif, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+    line-height: 1.55; -webkit-font-smoothing: antialiased;
+  }
+  .page { max-width: 900px; margin: 0 auto; padding: 56px 24px 96px; }
+  .mono { font-family: ui-monospace, "Cascadia Code", "SF Mono", Consolas, "Liberation Mono", monospace; font-variant-numeric: tabular-nums; }
+
+  .eyebrow {
+    font-family: ui-monospace, "Cascadia Code", "SF Mono", Consolas, monospace;
+    font-size: 12px; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase;
+    color: var(--accent); margin: 0 0 14px;
+  }
+  h1 { font-size: clamp(28px, 4vw, 38px); font-weight: 700; letter-spacing: -0.01em; margin: 0 0 12px; text-wrap: balance; }
+  .lede { font-size: 16px; color: var(--text-muted); max-width: 68ch; margin: 0 0 28px; }
+
+  .run-meta { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 40px; }
+  .meta-chip {
+    display: inline-flex; align-items: baseline; gap: 6px; padding: 6px 12px;
+    background: var(--surface); border: 1px solid var(--border); border-radius: 6px; font-size: 13px;
+  }
+  .meta-chip .k { color: var(--text-muted); }
+  .meta-chip .v { font-family: ui-monospace, "Cascadia Code", "SF Mono", Consolas, monospace; font-weight: 600; }
+
+  section { margin-bottom: 52px; }
+  h2 {
+    font-size: 13px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
+    color: var(--text-muted); margin: 0 0 20px; padding-bottom: 12px; border-bottom: 1px solid var(--border);
+  }
+
+  /* Summary tiles */
+  .tile-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+  .tile {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+    padding: 18px 18px 16px;
+  }
+  .tile .num { font-size: 28px; font-weight: 700; font-family: ui-monospace, "Cascadia Code", "SF Mono", Consolas, monospace; }
+  .tile .num.good { color: var(--success); }
+  .tile .num.bad { color: var(--danger); }
+  .tile .label { font-size: 12.5px; color: var(--text-muted); margin-top: 4px; }
+
+  /* Pattern table */
+  .pattern-table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  .pattern-table th {
+    text-align: left; font-size: 11.5px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase;
+    color: var(--text-muted); padding: 8px 12px; border-bottom: 1px solid var(--border);
+  }
+  .pattern-table td { padding: 12px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  .pattern-table tr:last-child td { border-bottom: none; }
+  .pattern-table .pat-name { font-weight: 600; white-space: nowrap; }
+  .status-pill {
+    display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px;
+    font-size: 11.5px; font-weight: 700; background: var(--success-soft); color: var(--success);
+    white-space: nowrap;
+  }
+  .status-pill::before { content: "✓"; }
+
+  /* Bug cards */
+  .bug-card {
+    background: var(--danger-soft); border: 1px solid var(--danger); border-radius: 10px;
+    padding: 22px 24px; margin-bottom: 18px;
+  }
+  .bug-card h3 { margin: 0 0 8px; font-size: 15.5px; color: var(--text); }
+  .bug-card .bug-tag {
+    display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase;
+    color: var(--danger); background: var(--surface); border: 1px solid var(--danger); border-radius: 5px;
+    padding: 2px 8px; margin-bottom: 10px;
+  }
+  .bug-card p { margin: 0 0 10px; font-size: 13.5px; color: var(--text-muted); }
+  .bug-card .fix-tag {
+    display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase;
+    color: var(--success); background: var(--surface); border: 1px solid var(--success); border-radius: 5px;
+    padding: 2px 8px; margin: 4px 0 8px;
+  }
+  .bug-card code { font-family: ui-monospace, "Cascadia Code", "SF Mono", Consolas, monospace; font-size: 12.5px; background: var(--surface); padding: 1px 5px; border-radius: 4px; }
+
+  /* Evidence code blocks */
+  .code-card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; margin-bottom: 12px;
+  }
+  .code-card .label {
+    padding: 8px 14px; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
+    color: var(--text-muted); border-bottom: 1px solid var(--border);
+  }
+  .code-card pre {
+    margin: 0; padding: 12px 14px; overflow-x: auto;
+    font-family: ui-monospace, "Cascadia Code", "SF Mono", Consolas, monospace; font-size: 12px; line-height: 1.55;
+  }
+  .code-card .s { color: var(--success); }
+  .code-card .d { color: var(--danger); }
+
+  .callout {
+    background: var(--surface); border: 1px solid var(--border); border-left: 3px solid var(--accent);
+    border-radius: 6px; padding: 14px 18px; font-size: 13.5px; color: var(--text-muted); margin-bottom: 12px;
+  }
+  .callout strong { color: var(--text); }
+
+  .img-card { border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: var(--surface); }
+  .img-card img { width: 100%; display: block; }
+  .img-card .cap { padding: 10px 14px; font-size: 12.5px; color: var(--text-muted); border-top: 1px solid var(--border); }
+
+  .checklist { list-style: none; margin: 0; padding: 0; font-size: 13.5px; }
+  .checklist li { display: flex; gap: 8px; padding: 6px 0; color: var(--text-muted); }
+  .checklist li::before { content: "✓"; color: var(--success); font-weight: 700; flex-shrink: 0; }
+
+  footer {
+    margin-top: 60px; padding-top: 20px; border-top: 1px solid var(--border);
+    font-size: 12.5px; color: var(--text-muted); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px;
+  }
+</style>
+
+<div class="page">
+
+  <p class="eyebrow">Phase 15 · Definition of Done — Services</p>
+  <h1>Final Verification, Live Against the Real Stack</h1>
+  <p class="lede">
+    Every resiliency pattern in SPEC.md re-proven against a running 9-container Docker Compose
+    stack — not re-read from prior phases' notes. Two real, previously-undetected bugs surfaced in
+    the process; both are root-caused, fixed, and live-reverified below, not just written down.
+  </p>
+
+  <div class="run-meta">
+    <span class="meta-chip"><span class="k">date</span><span class="v">2026-07-09</span></span>
+    <span class="meta-chip"><span class="k">method</span><span class="v">live chaos.sh + load-test.sh against Docker Compose</span></span>
+    <span class="meta-chip"><span class="k">bugs found &amp; fixed</span><span class="v">2</span></span>
+    <span class="meta-chip"><span class="k">patterns verified</span><span class="v">7 / 7</span></span>
+  </div>
+
+  <section>
+    <h2>At a glance</h2>
+    <div class="tile-grid">
+      <div class="tile"><div class="num good">31/31</div><div class="label">load-test burst, post-fix</div></div>
+      <div class="tile"><div class="num good">16/16</div><div class="label">requests during region-a kill/restore</div></div>
+      <div class="tile"><div class="num good">7/7</div><div class="label">resiliency patterns proven live</div></div>
+      <div class="tile"><div class="num bad">2</div><div class="label">real bugs found this phase</div></div>
+      <div class="tile"><div class="num good">2</div><div class="label">bugs fixed &amp; re-verified</div></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>All 7 resiliency patterns — live results</h2>
+    <div style="overflow-x:auto;">
+    <table class="pattern-table">
+      <thead><tr><th>Pattern</th><th>Result</th><th>Status</th></tr></thead>
+      <tbody>
+        <tr>
+          <td class="pat-name">Idempotency</td>
+          <td>Same <span class="mono">Request-Id</span> + same body → byte-identical cached response. Same key + different body → <span class="mono">409 IDEMPOTENCY_CONFLICT</span>.</td>
+          <td><span class="status-pill">verified</span></td>
+        </tr>
+        <tr>
+          <td class="pat-name">Circuit breaker</td>
+          <td>Authorizer's own <span class="mono">mock-auth-network</span> breaker opened, and — after fixing Bug&nbsp;#1 below — merchant-api's own <span class="mono">authorizer</span> breaker opened too (<span class="mono">CallNotPermittedException</span> on both). Both close on restore.</td>
+          <td><span class="status-pill">verified</span></td>
+        </tr>
+        <tr>
+          <td class="pat-name">Retry with backoff</td>
+          <td><span class="mono">MockClearingNetworkClient</span> retries exhaust over ~3.6s (exponential backoff), then a <span class="mono">FAILED</span> settlement is dead-lettered. Recovers to <span class="mono">CLEARED</span> on restore.</td>
+          <td><span class="status-pill">verified</span></td>
+        </tr>
+        <tr>
+          <td class="pat-name">Multi-region failover</td>
+          <td>Sustained load (40s, 3 req/s) spanning a region-a kill + restore: <strong>16 passed, 0 failed</strong>.</td>
+          <td><span class="status-pill">verified</span></td>
+        </tr>
+        <tr>
+          <td class="pat-name">Outbox / Kafka reliability</td>
+          <td>5 client requests all 200'd while Kafka was down; outbox backlog grew to 4 unpublished rows. Restore drained it to 0 — all 4 settled <span class="mono">CLEARED</span>.</td>
+          <td><span class="status-pill">verified</span></td>
+        </tr>
+        <tr>
+          <td class="pat-name">Database reliability</td>
+          <td>After fixing Bug&nbsp;#2 below: authorizer returns a clean <span class="mono">503 AUTHORIZATION_STORE_UNAVAILABLE</span> (not a generic 500) on DB outage. Both services reconnect automatically on restore, no manual intervention.</td>
+          <td><span class="status-pill">verified</span></td>
+        </tr>
+        <tr>
+          <td class="pat-name">Idempotency-store reliability</td>
+          <td>merchant-api fails closed: <span class="mono">503 IDEMPOTENCY_STORE_UNAVAILABLE</span>, bounded (~5s). Failure point correctly moves downstream once Redis is restored.</td>
+          <td><span class="status-pill">verified</span></td>
+        </tr>
+      </tbody>
+    </table>
+    </div>
+  </section>
+
+  <section>
+    <h2>Bugs found and fixed this phase</h2>
+
+    <div class="bug-card">
+      <span class="bug-tag">Bug 1 — silent no-op</span>
+      <h3>merchant-api's client-side circuit breaker &amp; retry never actually engaged</h3>
+      <p>
+        Every call from merchant-api to the authorizer made exactly <strong>one</strong> attempt — no retry,
+        and the breaker never opened, no matter how many consecutive failures occurred — despite
+        <code>@CircuitBreaker(name = "authorizer")</code> + <code>@Retry(name = "authorizer")</code> being
+        present and correctly configured. Confirmed via a diagnostic log line: the injected
+        <code>AuthorizerClient</code> bean's runtime class carried no <code>$$SpringCGLIB$$</code> proxy
+        suffix — Spring never advised it at all.
+      </p>
+      <p>
+        <strong>Root cause:</strong> Resilience4j's Spring annotations are real AspectJ <code>@Aspect</code>
+        classes requiring <code>aspectjweaver</code> on the classpath to become proxying advisors — with it
+        absent, Spring silently skips them, no error or warning. The authorizer and clearing-processor both
+        get <code>aspectjweaver</code> for free, transitively, via <code>spring-boot-starter-data-jpa</code>
+        (<code>spring-data-jpa → spring-aspects → aspectjweaver</code>). merchant-api has no direct database
+        dependency (only Redis) and never picked it up.
+      </p>
+      <span class="fix-tag">Fixed</span>
+      <p>Added <code>implementation("org.springframework:spring-aspects")</code> to merchant-api's
+      <code>build.gradle.kts</code> — version resolved by the Spring Boot BOM, the same mechanism already
+      used for every other unversioned <code>org.springframework:*</code> dependency in this repo.</p>
+      <div class="code-card">
+        <div class="label">Before fix — no aspect frames, ~0.4s, breaker never opens</div>
+        <pre>AuthorizerClient.authorize()  &lt;-  PaymentService.lambda$createPayment$0
+<span class="d">req 1..8: 503, ~0.4-0.8s each — CallNotPermittedException: never observed</span></pre>
+      </div>
+      <div class="code-card">
+        <div class="label">After fix — real aspects, real retries, breaker opens</div>
+        <pre>CircuitBreakerAspect.circuitBreakerAroundAdvice
+RetryAspect.retryAroundAdvice
+<span class="s">req 1..7: 503, 0.6-0.8s (retrying)   req 8: CallNotPermittedException:
+CircuitBreaker 'authorizer' is OPEN and does not permit further calls</span></pre>
+      </div>
+    </div>
+
+    <div class="bug-card">
+      <span class="bug-tag">Bug 2 — unguarded read path</span>
+      <h3>Authorizer's idempotency-check read had no exception handling</h3>
+      <p>
+        <code>AuthorizationService.authorize()</code>'s very first statement —
+        <code>authorizationResultRepository.findByRequestId(...)</code>, called on <em>every</em> request to
+        check for a replay — was unguarded, unlike the write path three lines below it. On a genuine
+        Postgres outage this raised a raw <code>DataAccessResourceFailureException</code> that fell through
+        to the catch-all <code>Exception.class</code> handler: a generic <code>500</code>/"An unexpected
+        error occurred" instead of the purpose-built <code>503 AUTHORIZATION_STORE_UNAVAILABLE</code> the
+        write-path failure already correctly returns.
+      </p>
+      <p>
+        This is precisely the gap ADR-0009's Consequences section had flagged as open since Phase 11:
+        <em>"not yet live-verified against <code>--fail-db</code>."</em>
+      </p>
+      <span class="fix-tag">Fixed</span>
+      <p>Extracted a <code>findExisting(requestId)</code> helper wrapping the read in the same
+      try/catch → <code>AuthorizationStoreUnavailableException</code> pattern already used for the write,
+      routing both <code>authorize()</code> and <code>getAuthorization()</code> through it.</p>
+      <div class="code-card">
+        <div class="label">Before fix — direct call to authorizer during --fail-db</div>
+        <pre><span class="d">GlobalExceptionHandler : Unexpected error
+org.springframework.dao.DataAccessResourceFailureException: Unable to acquire JDBC Connection
+  → HTTP 500, generic "An unexpected error occurred"</span></pre>
+      </div>
+      <div class="code-card">
+        <div class="label">After fix — same scenario</div>
+        <pre><span class="s">{"code":"AUTHORIZATION_STORE_UNAVAILABLE",
+ "message":"Authorization could not be completed right now - please retry"}
+  → HTTP 503, in ~4.3s (bounded by HikariCP's 3s connection-timeout)</span></pre>
+      </div>
+      <div class="callout">
+        <strong>One remaining latency nuance, not a defect.</strong> Through the full merchant-api →
+        authorizer path the client still sees a <span class="mono">504 AUTHORIZATION_TIMEOUT</span> at
+        ~9.7s, because merchant-api's own defensive 2s read-timeout is shorter than the authorizer's ~4s
+        DB-outage response time and gets hit on all 3 retry attempts first. Still bounded, still a clear
+        typed error — a consequence of two independently-reasonable timeout budgets not being tuned against
+        each other, flagged here as a future tuning candidate rather than something this phase needed to
+        resolve further.
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Correlation ID traced end-to-end (post-fix)</h2>
+    <p class="lede" style="margin-bottom:16px;">Neither bug above affected correlation-ID propagation itself — but a related, separate gap (correlation IDs were carried correctly everywhere yet almost never actually printed to logs) was found and fixed earlier in this same phase. This trace confirms the fix.</p>
+    <div class="code-card">
+      <div class="label">correlationId = 91757321-edd7-44b8-8f34-90bdd56c8351</div>
+      <pre>merchant-api          PaymentService  : Processed payment requestId=2d9b7145... correlationId=91757321... region=region-a status=APPROVED
+authorizer             AuthorizationService : Authorized requestId=2d9b7145... correlationId=91757321... region=region-a result=APPROVED
+authorizer             OutboxPublisher : Published outbox row 77 to payment-authorized.region-a correlationId=91757321...
+clearing-processor     ClearingService : Cleared requestId=2d9b7145... correlationId=91757321... region=region-a
+
+settlement record: {"requestId":"2d9b7145...","correlationId":"91757321...","status":"CLEARED"}</pre>
+    </div>
+  </section>
+
+  <section>
+    <h2>Static verification checks</h2>
+    <ul class="checklist">
+      <li><span class="mono">chaos.sh</span>: 103 lines, zero non-blank lines without an inline comment (grep-verified, not eyeballed)</li>
+      <li>CLAUDE.md spot-check on merchant-api: custom exception hierarchy, try/catch on the Redis external call, centralized <span class="mono">@RestControllerAdvice</span> with generic client-safe errors, <span class="mono">@NotNull @Positive</span>/UUID validation at the controller boundary — all confirmed present and correctly wired</li>
+      <li><span class="mono">cardToken</span> never appears unmasked in any log from a full run — <span class="mono">CardTokenMasker</span> is unit-tested and no log statement currently serializes the raw request DTO</li>
+      <li>Redis rejects an unauthenticated client (<span class="mono">NOAUTH Authentication required</span>) and accepts the correct Vault-sourced password</li>
+      <li>Kafka rejects an unauthenticated client (<span class="mono">TimeoutException: Timed out waiting for a node assignment</span>) while the app's own SASL-authenticated producer/consumer worked throughout every other test</li>
+      <li>No hardcoded or real credentials anywhere in the repo — the only matches for secret-shaped literals are the deliberately-labeled illustrative mock-network API keys (D10)</li>
+      <li>Terraform: not deployed this phase, so no <span class="mono">terraform destroy</span> was required</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Resource usage on this dev machine</h2>
+    <p class="lede" style="margin-bottom:16px;">
+      Captured live during a load-test run — Docker Desktop's 2.8GB memory budget on this machine, all 9
+      containers up simultaneously.
+    </p>
+    <div class="img-card">
+      <img src="docker-containers-view.jpg" alt="Docker Desktop containers view showing CPU and memory usage during load-test">
+      <div class="cap">Docker Desktop · Containers view · CPU/memory graphs during a live <span class="mono">load-test.sh</span> run</div>
+    </div>
+  </section>
+
+  <footer>
+    <span class="mono">PLAN.md Phase 15</span>
+    <span>Payments Resiliency Simulator — illustrative sample, not a reproduction of any specific production system</span>
+  </footer>
+
+</div>

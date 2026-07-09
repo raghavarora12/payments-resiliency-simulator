@@ -53,7 +53,17 @@ choice was actually considered and the timeout deliberately set, not left as an 
   timeout makes a single connection attempt fail quickly, but the retry-and-eventually-resume
   behavior during a sustained outage is a separate, deliberately different mechanism at the Kafka
   consumer layer, not something Hikari's timeout alone provides.
-- Not yet verified live against the full Docker Compose stack as of this writing - `chaos.sh
-  --fail-db` producing a clear, fast client-visible error rather than a hang, and `--restore-db`
-  bringing both services back without a restart, is exactly what Phase 15's end-to-end walkthrough
-  needs to confirm before this can be considered proven rather than just configured.
+- Live-verified against the full Docker Compose stack in Phase 15: `chaos.sh --fail-db` now
+  produces a clear `503 AUTHORIZATION_STORE_UNAVAILABLE` from the authorizer in ~4.3s, bounded by
+  this 3s `connection-timeout` plus request overhead, and `--restore-db` brings both services back
+  automatically with zero manual intervention (the very next request clears end-to-end within ~1s).
+  Getting there required a real fix, not just this timeout tuning: `AuthorizationService`'s
+  idempotency-check read (`findByRequestId`, called on every request before the write path this ADR
+  concerns) had no exception handling at all, so a DB outage fell through to a generic 500 instead
+  of the intended 503 - the 3s timeout was firing correctly the whole time, but the *wrong* error
+  was escaping. Fixed in Phase 15 by guarding that read the same way the write path already was;
+  see PLAN.md's Phase 15 section for the full root-cause writeup. Through the full merchant-api →
+  authorizer path, the client sees a `504 AUTHORIZATION_TIMEOUT` at ~9.7s rather than this ADR's
+  503 directly, because merchant-api's own 2s read-timeout is shorter than this 3s connection-timeout
+  and fires first on each of 3 retry attempts - still bounded, still a clear typed error, flagged as
+  a future tuning candidate (aligning the two independently-set timeout budgets) rather than a defect.

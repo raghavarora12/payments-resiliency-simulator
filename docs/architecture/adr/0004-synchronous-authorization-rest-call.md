@@ -75,7 +75,13 @@ is required precisely because the two services can't see each other's internal h
   tripping *both* in sequence during a live demo: the authorizer's own breaker opens first (the
   mock network is genuinely failing), which starts producing errors/timeouts back to merchant-api,
   which then trips merchant-api's client-side breaker too once its own failure threshold is
-  crossed - a realistic cascading-failure-then-containment story, not a single flat toggle.
+  crossed - a realistic cascading-failure-then-containment story, not a single flat toggle. This
+  cascading behavior was designed from Phase 4 but not actually happening in practice until
+  Phase 15 fixed a missing `aspectjweaver` dependency that had left merchant-api's own breaker
+  permanently inert (every call made exactly one attempt, the breaker never opened) - see
+  ADR-0002's Consequences for the root cause. Live-reverified post-fix: `CallNotPermittedException:
+  CircuitBreaker 'authorizer' is OPEN` now genuinely appears in merchant-api's logs during
+  `--fail-auth`.
 - `@TimeLimiter` was originally specified (PLAN.md's initial wording) alongside `@Retry` +
   `@CircuitBreaker`, but dropped for `AuthorizerClient` specifically due to a Resilience4j
   composition gap with non-`CompletableFuture` return types (see ADR-0002's consequences and

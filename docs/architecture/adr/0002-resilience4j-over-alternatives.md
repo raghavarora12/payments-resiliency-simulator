@@ -64,3 +64,17 @@ the behavior itself is what's being demonstrated, so it needs to be visible as c
   plain (non-`CompletableFuture`) type - documented in merchant-api's `AuthorizerClient` Javadoc as
   a known upstream gap (resilience4j/resilience4j#823, #971, #984). Worked around there by bounding
   the call via the underlying `RestClient`'s own connect/read timeout instead of `@TimeLimiter`.
+- A second, more consequential gotcha found live in Phase 15: Resilience4j's `@CircuitBreaker`/
+  `@Retry` are real AspectJ `@Aspect` classes, which require `aspectjweaver` on the classpath to be
+  turned into proxying advisors at all - without it, Spring silently never advises the bean (no
+  error, no warning; the annotations just become inert, indistinguishable from a correctly-working
+  no-op until pushed hard enough with live chaos traffic to notice retries/breaker-opens never
+  happen). `resilience4j-spring-boot4` alone does not pull this in. payment-network-authorizer and
+  network-clearing-processor got `aspectjweaver` for free, transitively, via
+  `spring-boot-starter-data-jpa` (`spring-data-jpa` → `spring-aspects` → `aspectjweaver`);
+  merchant-api has no direct database dependency and silently lacked it from Phase 4 until Phase 15
+  found and fixed it (`implementation("org.springframework:spring-aspects")` added explicitly to
+  `services/merchant-api/build.gradle.kts`). Any future service in this repo that uses
+  `@CircuitBreaker`/`@Retry`/`@RateLimiter` without also depending on Spring Data JPA needs this
+  dependency declared explicitly - it is not safe to assume `resilience4j-spring-boot4` alone is
+  sufficient.

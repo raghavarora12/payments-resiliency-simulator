@@ -57,6 +57,11 @@ public class ClearingService {
       mockClearingNetworkClient.clear(event);
       status = SettlementStatus.CLEARED;
       reason = null;
+      log.info(
+          "Cleared requestId={} correlationId={} region={}",
+          event.requestId(),
+          correlationId,
+          event.region());
     } catch (MockClearingNetworkException e) {
       log.warn(
           "Clearing failed after retries for requestId={} correlationId={} - recording FAILED settlement",

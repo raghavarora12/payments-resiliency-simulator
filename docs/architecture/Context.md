@@ -1,8 +1,13 @@
 # Architecture — Payments Resiliency Simulator
 
-An illustrative sample demonstrating the resiliency engineering patterns behind real
-high-availability payments platforms - idempotency, circuit breakers, retries, multi-region
-failover - not a reproduction of any specific production system (see the root [SPEC.md](../../SPEC.md)).
+Every architectural choice below exists to make one of seven resiliency patterns - idempotency,
+circuit breakers, retries, multi-region failover, outbox/Kafka reliability, database reliability,
+idempotency-store reliability - independently demonstrable and independently *broken on purpose* via
+[chaos.sh](../../chaos.sh). This is an illustrative sample, not a reproduction of any specific
+production system (see the root [SPEC.md](../../SPEC.md)); all seven patterns were live-verified
+against the running stack in [PLAN.md](../../PLAN.md)'s Phase 15, including two real bugs this
+project's own verification pass caught and fixed - see
+[docs/test-reports/](../test-reports/phase-15-verification.html) for the evidence.
 
 ## C4: System context
 
