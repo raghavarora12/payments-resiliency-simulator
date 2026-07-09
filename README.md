@@ -28,6 +28,23 @@ diagnostic path for each bug, is in [`docs/test-reports/`](docs/test-reports/) a
 a reproduction of any specific production payments system, and it integrates with no real payment
 network.*
 
+## How this was built
+
+Built with [Claude Code](https://claude.ai/code) (Anthropic's agentic CLI) under continuous human
+direction - not prompt-and-pray. The process, in order: a spec written before any code existed
+([SPEC.md](SPEC.md)), a standards file the AI was held to on every file it touched
+([CLAUDE.md](CLAUDE.md)), a 17-phase build plan with every non-trivial architectural tradeoff
+decided explicitly and recorded ([PLAN.md](PLAN.md)), contract-first APIs (OpenAPI specs and event
+schemas written before the code that implements them), and a live verification pass against the
+running system that caught two real, previously-undetected bugs through systematic root-causing -
+not "the tests are green, ship it" (see [docs/test-reports/](docs/test-reports/)).
+
+The skill on display isn't "can this system type Java." It's directing a multi-week, multi-service
+build: making the architecture calls that matter (Kafka topology, credential handling, timeout
+budgets), knowing which claims to trust and which to verify live, and catching subtle failures - a
+circuit breaker that silently never engaged, a wrong HTTP status on a database outage - that a
+"tests are green" bar would have missed entirely.
+
 ## Architecture
 
 ```mermaid
