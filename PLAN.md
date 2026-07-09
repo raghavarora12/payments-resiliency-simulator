@@ -272,16 +272,16 @@ added in Phase 9's docker-compose.yaml, healthy and unseeded until now).
 - Live-verified against the real compose stack: all three `VaultStartupLogger` lines observed (`"Vault secrets loaded successfully from secret/merchant-api"`, `secret/payment-network-authorizer`, `secret/network-clearing-processor`); Postgres auth, Kafka SASL_PLAIN, and Redis `requirepass` all authenticated using only Vault-sourced credentials (no plaintext secret env vars remain in docker-compose.yaml for the 4 app services); a full `POST /payments` through the router plus a byte-identical idempotent replay succeeded end-to-end on this credential path. One process note for future phases on this dev machine: rebuilding a Docker Compose service's image only updates that service's own auto-named image tag, even when two services (`merchant-api-region-a`/`-region-b`) share a Dockerfile/build context - both must be rebuilt explicitly (cache makes the second near-instant, per Phase 10's Makefile comment), or the un-rebuilt one keeps running stale code
 - ADR-0008 updated to record this as implemented, not just planned
 
-## Phase 13 — Top-level README.md
+## Phase 13 — Top-level README.md (complete)
 
 Depends on: Phases 7-11 (needs a working `make demo`, working chaos.sh, and ADRs/diagrams to link to).
-- [ ] One-paragraph pitch
-- [ ] Mermaid architecture diagram (or link to the fuller version in `docs/architecture/Context.md`)
-- [ ] Placeholder "60-Second Demo" section (we will fill it in Phase 15)
-- [ ] "Design Decisions" section — short pointer to `/docs/architecture/adr/`, not repeating ADR content
-- [ ] Explicit "illustrative, not a reproduction of any specific production system" statement
-- [ ] Run instructions — Docker Compose primary path; Terraform/cloud clearly marked optional, with the cost disclaimer surfaced
-- [ ] Keep it simple and avoid having emojis
+- [x] One-paragraph pitch
+- [x] Mermaid architecture diagram (or link to the fuller version in `docs/architecture/Context.md`) — embedded the same system-context diagram `Context.md` opens with, linked out to `Context.md` for the full C4 container diagram/component table rather than duplicating it
+- [x] Placeholder "60-Second Demo" section (we will fill it in Phase 15) — explicitly marked as a placeholder, shows the command shape (`make demo` / `load-test.sh --duration` / `chaos.sh --kill-region-a`) without asserting the "zero failed requests" result, since that confirmation is Phase 15's job, not this phase's
+- [x] "Design Decisions" section — short pointer to `/docs/architecture/adr/`, not repeating ADR content
+- [x] Explicit "illustrative, not a reproduction of any specific production system" statement
+- [x] Run instructions — Docker Compose primary path (`make demo`/`make logs`/`make down`, plus the non-`make` fallback for this Windows dev environment); Terraform/cloud explicitly marked optional and **not yet implemented** (Phase 14 hasn't run), with the cost disclaimer surfaced as a forward reference to what `infrastructure/terraform/README.md` will say once it exists, per SPEC's "Fargate has no free tier" requirement
+- [x] Keep it simple and avoid having emojis — no emojis; a "Documentation map" table added at the end for reviewer navigation (SPEC.md/CLAUDE.md/PLAN.md/Context.md/ADRs/sequence diagrams/API contracts/event schema/per-service READMEs), which isn't one of this phase's literal bullets but directly serves the same "reviewer can navigate this in under 5 minutes" goal Phase 15 will verify
 
 ## Phase 14 — Terraform (optional cloud deployment)
 
