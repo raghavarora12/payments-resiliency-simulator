@@ -1,8 +1,9 @@
-# data-services.tf - Postgres, Redis, and Kafka as their own Fargate tasks (per this project's
-# chosen cloud topology: Fargate-hosted containers, not RDS/ElastiCache - matches the local demo's
-# shape and is faster/cheaper to provision and tear down for a short review session). Every app
-# service reaches these by Cloud Map private DNS name (e.g. "kafka.internal.local") - the cloud
-# equivalent of Docker Compose's automatic per-service DNS names on its bridge network.
+# data-services.tf - Postgres, Redis, and Kafka as their own Fargate tasks, not RDS/ElastiCache/MSK
+# - see ADR-0012 for the full reasoning (provisioning/teardown speed, cost, stack simplicity, and
+# consistency with this system's own already-established single-instance/no-HA posture for these
+# same three dependencies locally). Every app service reaches these by Cloud Map private DNS name
+# (e.g. "kafka.internal.local") - the cloud equivalent of Docker Compose's automatic per-service DNS
+# names on its bridge network.
 #
 # One deliberate, disclosed deviation from the local topology: Postgres runs as TWO separate
 # single-database Fargate tasks/services here (authorizer-db, clearing-db) instead of ADR-0006's

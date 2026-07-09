@@ -36,7 +36,8 @@ session complete, per PLAN.md's Phase 15 definition of done.
 - One ECS Fargate cluster running 9 tasks: the 3 application services (`merchant-api` x2,
   `payment-network-authorizer`, `network-clearing-processor`), Postgres (as 2 single-database
   tasks - see `data-services.tf`'s comment on why this differs from the local demo's one-shared-
-  container design), Redis, Kafka (single broker, matching ADR-0011), and Vault (dev-mode).
+  container design), Redis, Kafka (single broker, matching ADR-0011), and Vault (dev-mode). Postgres/
+  Redis/Kafka run as Fargate containers rather than RDS/ElastiCache/MSK - see ADR-0012 for why.
 - An Application Load Balancer fronting both `merchant-api` regions in one target group - **native
   ALB routing, no Nginx container** (SPEC.md). No certificate is configured by default, so the ALB
   serves plain HTTP; supply `certificate_arn` to enable HTTPS (see `alb.tf`).
