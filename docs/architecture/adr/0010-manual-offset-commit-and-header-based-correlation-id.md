@@ -70,8 +70,14 @@ extraction has nothing to log alongside a deserialization failure.
 - A sustained database outage genuinely pauses consumption rather than skipping or losing events -
   verified by Phase 6's `ClearingServiceTest`/`PaymentAuthorizedListenerTest` (a persistence failure
   propagates rather than being swallowed, and `Acknowledgment.acknowledge()` is never called on
-  failure); full end-to-end verification against a real stopped-and-restarted Postgres alongside
-  live Kafka traffic is still open work, not yet exercised as of this writing.
+  failure). Phase 15 live-verified `--fail-db`/`--restore-db` end-to-end against the real compose
+  stack (both services fail fast with a clear error and reconnect automatically on restore, no
+  manual intervention), but that pass exercised the authorizer's write path specifically - no new
+  `PaymentAuthorized` events were flowing during the DB-outage window to exercise
+  network-clearing-processor's own pause-on-unacked-message behavior against live traffic. That
+  specific scenario (a message already in-flight on Kafka when `clearing_db` goes down) remains
+  proven by the Phase 6 tests above, not by a fresh live run - a good candidate for the optional
+  Phase 15 e2e smoke test if one gets built.
 - The unlimited-backoff choice is deliberately different from a mock-network failure (a
   `MockClearingNetworkException` after `@Retry`'s bounded attempts are exhausted): that case *does*
   get recorded (as a `FAILED` settlement, PLAN.md D11) and acknowledged, because it's a terminal
@@ -87,3 +93,9 @@ extraction has nothing to log alongside a deserialization failure.
 - The correlation id is now visible in logs even when deserialization itself is what's failing,
   which is exactly the scenario where SPEC.md's "traceable through an outage" requirement is hardest
   to satisfy any other way.
+- This ADR's header-based *design* was correct from Phase 6 onward, but Phase 15 found the
+  *implementation* had a gap one level up the call stack: `ClearingService.process` only logged
+  `correlationId` on its two failure branches (already-settled skip, exhausted-retries) - the
+  successful `CLEARED` happy path, the most common outcome, never logged it at all. Fixed by adding
+  the missing `log.info` on that branch; unrelated to this ADR's own header-vs-payload decision,
+  which needed no change.

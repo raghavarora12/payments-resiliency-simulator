@@ -312,29 +312,134 @@ ADRs were revised to.
 - `terraform fmt`/`init`/`validate` all pass clean. Manual HCL review before the user installed Terraform already caught two real issues later confirmed by tooling: `random_id`'s `b64_std` output isn't URL-safe (Kafka's `CLUSTER_ID` needs `b64_url`, matching `scripts/seed-secrets.sh`'s own `tr '+/' '-_'` transformation) and Kafka's `KAFKA_CONTROLLER_QUORUM_VOTERS` self-reference needed to use `localhost`, not the Cloud Map DNS name, to avoid a self-registration timing race that doesn't exist locally (Docker's embedded DNS has no equivalent registration lag). `terraform validate` itself then caught a third, real issue no manual read had: AWS security-group rule descriptions reject apostrophes and a few other characters (a hard AWS-side regex) - three descriptions in `vpc.tf` had to be reworded
 - Not live-tested against a real AWS account (`plan`/`apply` not run) - reviewed-but-unexercised infrastructure code until a real `apply` confirms it end-to-end, called out explicitly in the Terraform README's own "known simplifications" section rather than left implicit
 
-## Phase 15 — Final verification (Definition of Done - Services)
+## Phase 15 — Final verification (Definition of Done - Services) (complete)
 
-Depends on: all prior phases.
-- [ ] `make demo` brings up all services with one command from a clean checkout; sample load script runs cleanly
-- [ ] Update the "60-Second Demo" section in top level README.md: `make demo`, then start `load-test.sh` in continuous mode, then `./chaos.sh --kill-region-a` in a second terminal, showing live pass/fail counts unaffected
-- [ ] All 7 resiliency patterns independently demonstrated end-to-end via chaos.sh, in this order for a clean narrative:
-  - [ ] Idempotency: repeat the same request id, confirm identical cached response returned
-  - [ ] `--fail-auth` → confirm the authorizer's circuit breaker opens and merchant-api's client-side breaker/retry engages; `--restore-auth` closes it
-  - [ ] `--fail-clearing` → confirm increasing backoff in logs before success or dead-letter; `--restore-clearing` recovers
-  - [ ] `--kill-region-a` → confirm router reroutes within seconds and zero failed client requests during the load script; `--restore-region-a` brings it back
-  - [ ] `--fail-kafka` → confirm client requests keep succeeding, outbox backlog visibly grows; `--restore-kafka` drains the backlog and clearing processor catches up
-  - [ ] `--fail-db` → confirm both services fail fast with a clear error (not a hang); `--restore-db` brings Postgres back and both recover automatically (pool reconnects, Kafka redelivers any unacked messages)
-  - [ ] `--fail-redis` → confirm merchant-api returns 503 (fails closed) rather than silently processing without an idempotency check; `--restore-redis` resumes normal operation
-  - [ ] Every line of `chaos.sh` has an inline comment (grep-check, don't eyeball)
-- [ ] `CLAUDE.md` spot-check: pick at least one service, verify error handling (try/catch + correlation ID + `finally` + custom exception + `@ControllerAdvice` returning generic client-safe errors) and validation (`@NotNull`/`@Positive`/UUID idempotency-key format at controller boundary) actually match what's described
-- [ ] Grep the codebase for one sample correlation ID after a full run and confirm it appears in all three services' logs, including across a simulated outage/redelivery
-- [ ] Grep logs from a full run for `cardToken` and confirm it never appears unmasked
-- [ ] Confirm Redis and Kafka both reject unauthenticated connections (e.g. `redis-cli` without `-a` fails, a Kafka client without SASL credentials fails)
-- [ ] No real credentials, no real company data anywhere — grep the repo before considering done (Vault's Postgres/Redis/Kafka passwords should be randomly generated demo values, never hardcoded, never echoed to logs)
-- [ ] If Terraform was deployed for testing, `terraform destroy` run and confirmed before considering the task complete
-- [ ] Optional: a scripted e2e smoke test (`make test-e2e` or an assertive extension of `load-test.sh`) automating the walkthrough above across all 7 patterns, so it's repeatable after future changes rather than a one-time manual pass
+Depends on: all prior phases. Executed as a genuine live pass against a running Docker Compose
+stack on this dev machine (not a paper exercise) - and it caught two real, previously-undetected
+bugs in the process, both root-caused and fixed in this phase rather than merely documented:
 
-## Phase 16 — Final verification (Definition of Done - Documentation)
+- [x] `make demo` brings up all services with one command from a clean checkout; sample load script runs cleanly - `load-test.sh` burst mode: 31/31 passed (30 fresh + 1 idempotency replay), re-confirmed after both fixes below landed
+- [x] Update the "60-Second Demo" section in top level README.md: `make demo`, then start `load-test.sh` in continuous mode, then `./chaos.sh --kill-region-a` in a second terminal, showing live pass/fail counts unaffected - real run: **16 passed, 0 failed** across the full kill/restore window; README updated with the actual numbers (not a placeholder) plus a resource-usage screenshot
+- [x] All 7 resiliency patterns independently demonstrated end-to-end via chaos.sh, in this order for a clean narrative:
+  - [x] Idempotency: same `Request-Id` + same body → byte-identical cached response (verified via `load-test.sh` and a dedicated curl trace); same `Request-Id` + different body → `409 IDEMPOTENCY_CONFLICT`
+  - [x] `--fail-auth` → confirmed both breakers open: the authorizer's own `mock-auth-network` breaker **and**, after the fix below, merchant-api's own `authorizer` breaker (`CallNotPermittedException` observed in both services' logs, `CircuitBreakerAspect`/`RetryAspect` frames present); `--restore-auth` closes both, confirmed recovered
+  - [x] `--fail-clearing` → `MockClearingNetworkClient$$SpringCGLIB$$0.clear` retries exhaust over ~3.6s (exponential backoff) then records a `FAILED` settlement (`MOCK_CLEARING_NETWORK_FAILED`, dead-letter per D11); `--restore-clearing` clears normally again (`CLEARED` within ~1s)
+  - [x] `--kill-region-a` → 16/16 requests passed with zero failures during a 40s sustained load-test spanning the kill and restore; `--restore-region-a` brings it back (router needed a manual restart to re-resolve the recreated container's IP each time this session rebuilt images - a Nginx static-DNS quirk specific to image rebuilds, not to `chaos.sh`'s real stop/start behavior, which doesn't recreate the container)
+  - [x] `--fail-kafka` → 5 client requests all returned 200 while Kafka was down (4 APPROVED, 1 DECLINED - declines never touch the outbox by design); outbox backlog grew to 4 unpublished rows (verified via `SELECT count(*) FROM outbox WHERE published = false`); `--restore-kafka` drained the backlog to 0 and all 4 settled `CLEARED`
+  - [x] `--fail-db` → both services now fail with a clear, correctly-typed error (503 `AUTHORIZATION_STORE_UNAVAILABLE` direct from the authorizer) rather than a hang - **this required a real fix, see below**; `--restore-db` brings Postgres back and both recover automatically with zero manual intervention (next request clears end-to-end within ~1s)
+  - [x] `--fail-redis` → merchant-api fails closed with `503 IDEMPOTENCY_STORE_UNAVAILABLE`, bounded (~5s, not a hang); `--restore-redis` resumes normal operation (confirmed the failure point correctly moved downstream once Redis recovered)
+  - [x] Every line of `chaos.sh` has an inline comment - grep-confirmed: 103 lines total, zero non-blank lines without a trailing `#` comment
+- [x] `CLAUDE.md` spot-check on merchant-api: confirmed custom exception hierarchy, try/catch around the Redis external call translating `DataAccessException` → `IdempotencyStoreUnavailableException` (fail-closed 503 per D15), centralized `@RestControllerAdvice` returning generic client-safe messages with full details server-side only, `@NotNull @Positive`/`@NotBlank`/UUID-pattern validation at the controller boundary. The `finally`-block requirement is satisfied where a real resource-leak risk actually exists (`CorrelationIdFilter`'s `MDC.remove`), not padded in everywhere Redis calls already get automatic connection-pool cleanup from Spring Data Redis
+- [x] Grepped the codebase for a sample correlation ID after a full run and confirmed it appears in all three services' logs (`91757321-edd7-44b8-8f34-90bdd56c8351`: merchant-api's `PaymentService`, the authorizer's `AuthorizationService` + `OutboxPublisher`, and the clearing processor's `ClearingService`, matching the settlement record) - **this also required a fix, see below**; the fail-kafka backlog-drain scenario corroborates the same pattern with a second correlation ID, `87b52c59-e9c0-44da-8b8b-9037de85e1bf`
+- [x] Grepped logs from a full run for `cardToken`/`tok_synthetic` and confirmed the raw value never appears - `CardTokenMasker` exists, is unit-tested, and (correctly) means the value is never logged unmasked in the first place, since no current log statement includes the request DTO's `toString()`
+- [x] Confirmed Redis rejects unauthenticated connections (`NOAUTH Authentication required.` without `-a`, `PONG` with the correct Vault-sourced password) and Kafka rejects an unauthenticated client (`TimeoutException: Timed out waiting for a node assignment` with no SASL config) while the app's own SASL-authenticated producer/consumer worked throughout every other test in this phase
+- [x] No real credentials, no real company data anywhere - grepped for hardcoded-secret patterns; the only matches are the deliberately-labeled `mock-auth-network.api-key`/`mock-clearing-network.api-key` illustrative placeholders in `scripts/seed-vault.sh` (D10); `.env` is untracked
+- [x] Terraform: not deployed during this phase (no `apply` run), so no `terraform destroy` was needed
+- [ ] Optional: a scripted e2e smoke test (`make test-e2e` or an assertive extension of `load-test.sh`) automating the walkthrough above across all 7 patterns - not built this phase, left genuinely optional per its own bullet
 
-- [ ] `docs/architecture/Context.md`, all ADRs, both OpenAPI specs, and the Kafka event schema all present and accurate to the shipped implementation
-- [ ] README renders correctly on GitHub (Mermaid diagram renders, not just valid syntax locally); a reviewer following it start-to-finish takes under 5 minutes
+### Two real bugs found and fixed during this phase (not just documented)
+
+Both were latent since early phases, undetected because this project's own testing convention
+deliberately doesn't unit-test Resilience4j AOP wiring (proven live via `chaos.sh` instead, per
+merchant-api's `AuthorizerClientTest` Javadoc), and neither prior phase's live verification pushed
+hard enough on these specific paths (`--fail-auth` was previously only proven to open the
+*authorizer's* breaker, never merchant-api's own; `--fail-db` was flagged as literally
+not-yet-live-verified in ADR-0009's Consequences section since Phase 11).
+
+1. **merchant-api's client-side `@CircuitBreaker`/`@Retry` on `AuthorizerClient` were completely
+   inert** - every call to the authorizer made exactly one attempt, no retry, and the breaker never
+   opened no matter how many consecutive failures occurred, despite `@CircuitBreaker(name =
+   "authorizer")` + `@Retry(name = "authorizer")` being present on the method and correctly
+   configured in `application.yml`. Root cause: Resilience4j's Spring annotations are real AspectJ
+   `@Aspect` classes requiring `aspectjweaver` on the classpath to be turned into proxying advisors
+   at all - with it absent, Spring silently never advises the bean (no error, no warning). The
+   authorizer and clearing-processor both get `aspectjweaver` for free, transitively, via
+   `spring-boot-starter-data-jpa` (`spring-data-jpa` → `spring-aspects` → `aspectjweaver`);
+   merchant-api has no direct database dependency (only Redis) and so never picked it up. Diagnosed
+   by comparing resolved dependency trees (`./gradlew :services:merchant-api:dependencies` vs. the
+   authorizer's) and confirming via a temporary diagnostic log line that the injected
+   `AuthorizerClient` bean's runtime class had no `$$SpringCGLIB$$` proxy suffix. Fixed by adding
+   `implementation("org.springframework:spring-aspects")` to `services/merchant-api/build.gradle.kts`
+   (not `spring-boot-starter-aop`, which this Spring Boot version doesn't publish) - version
+   resolved by the Spring Boot BOM, same mechanism already used for every other unversioned
+   `org.springframework:*` dependency in this repo. Live-reverified after the fix: stack traces now
+   show `CircuitBreakerAspect`/`RetryAspect` frames, request latency during `--fail-auth` jumped from
+   ~0.4s (single attempt) to ~0.6-1.8s (real retries with backoff), and `CallNotPermittedException:
+   CircuitBreaker 'authorizer' is OPEN` appears once the failure threshold is crossed.
+2. **`payment-network-authorizer`'s idempotency-check read had no exception handling at all**, unlike
+   the write path three lines below it. `AuthorizationService.authorize()`'s very first
+   statement - `authorizationResultRepository.findByRequestId(...)`, called on *every* request,
+   including fresh ones, to check for a replay - was unguarded. On a genuine Postgres outage this
+   read throws a raw `DataAccessResourceFailureException` that falls through to
+   `GlobalExceptionHandler`'s catch-all `Exception.class` handler, producing a generic `500`/"An
+   unexpected error occurred" instead of the intended, purpose-built `503
+   AUTHORIZATION_STORE_UNAVAILABLE`/"please retry" response the write-path failure mode already
+   correctly returns. This is precisely the gap ADR-0009's Consequences section had flagged as open
+   since Phase 11 ("not yet live-verified against `--fail-db`"). Fixed by extracting a
+   `findExisting(requestId)` helper wrapping the read in the identical try/catch →
+   `AuthorizationStoreUnavailableException` pattern already used for the write, and routing both
+   `authorize()` and `getAuthorization()` through it. Live-reverified: a direct call to the
+   authorizer during `--fail-db` now returns a clean `503 AUTHORIZATION_STORE_UNAVAILABLE` in ~4.3s
+   (bounded by HikariCP's 3s `connection-timeout`) instead of a generic `500`. Through the full
+   merchant-api → authorizer path the client still sees a `504 AUTHORIZATION_TIMEOUT` at ~9.7s,
+   since merchant-api's own defensive 2s read-timeout is shorter than the authorizer's ~4s
+   DB-outage response time and is hit on all 3 retry attempts first - not a hang, still a bounded,
+   clearly-typed error, and a reasonable consequence of two independently-sane timeout budgets not
+   being tuned against each other; noted here rather than left as an unexplained latency, and a
+   candidate for future tuning (shortening HikariCP's connection-timeout or lengthening merchant-api's
+   read-timeout) rather than something this phase needed to resolve further.
+
+Both fixes were made directly against the running dev stack this session (sequential image
+rebuilds, per the Phase 9 memory lesson - Kafka was stopped during each rebuild to free headroom on
+this 2.8GB-budget machine and brought back only for the tests that needed it), each backed by its
+own service's Gradle test suite passing afterward and a live chaos.sh re-run proving the fix, not
+just a passing build.
+
+## Phase 16 — Final verification (Definition of Done - Documentation) (complete)
+
+Depends on: Phase 15's findings (two real bugs, one correlation-ID logging gap) needed to be
+cross-checked against every doc that describes the behavior they touched, not just fixed in code.
+
+- [x] `docs/architecture/Context.md`, all ADRs, both OpenAPI specs, and the Kafka event schema all present and accurate to the shipped implementation:
+  - `Context.md` - read in full, cross-checked against everything live-verified in Phase 15 (component table, resiliency-pattern list, Kafka single-broker caveat). No changes needed - already accurate.
+  - All 12 ADRs read in full. **5 updated** with Phase 15 findings: ADR-0009 (HikariCP) had a stale "not yet verified live" claim in its Consequences, now replaced with the actual live result and a pointer to the read-path bug fix; ADR-0002 (Resilience4j) gained a new Consequences bullet documenting the `aspectjweaver`/AOP-proxying gotcha found this phase, since any future service adding `@CircuitBreaker`/`@Retry` without a JPA dependency will hit the same silent no-op; ADR-0004 (sync authorization) and ADR-0003 (idempotency key) each got a one-paragraph note that the "two independent breakers"/"internal retry replays into the authorizer" behavior they describe was designed correctly from Phase 4 but not actually *happening* until Phase 15's fix - the ADRs' own reasoning was never wrong, just describing a property the code didn't yet deliver; ADR-0010 (manual offset commit / correlation id) updated on two points - the DB-outage-pause scenario remains proven by Phase 6 tests only (Phase 15's live `--fail-db` pass exercised the authorizer's path, not a live-Kafka-traffic-plus-clearing-DB-outage scenario specifically), and a note that the header-based *design* was always correct even though the *implementation* was missing a log line on the success path (unrelated bugs, both now fixed). The other 7 ADRs (0001, 0005, 0006, 0007, 0008, 0011, 0012) were read in full and found already accurate - no changes needed.
+  - Both OpenAPI specs read in full and diffed mentally against the actual controllers/exception handlers. **Already fully accurate, including for the bug that got fixed**: `payment-network-authorizer.openapi.yaml` documents `503 AUTHORIZATION_STORE_UNAVAILABLE` as the correct response for a DB outage - the Phase 15 fix brought the *implementation* into line with this *already-correct* spec, not the other way around. `merchant-api.openapi.yaml`'s error-code enum, status codes, and header names (`X-Correlation-Id`) all match what was observed live throughout Phase 15's testing.
+  - `docs/events/payment-authorized.schema.json` diffed field-by-field against `OutboxEventPayload.java` (which even carries a Javadoc comment asserting the match) - exact match on every field name, order, and type. No changes needed.
+- [x] README renders correctly on GitHub (Mermaid diagram renders, not just valid syntax locally); a reviewer following it start-to-finish takes under 5 minutes:
+  - All 7 Mermaid diagrams in the repo (README's system-context diagram, `Context.md`'s system-context + container diagrams, and the 4 across `docs/sequence/sync-authorization.md`/`async-clearing.md`) rendered successfully via `mermaid-cli` against a real local Chrome install (`npx @mermaid-js/mermaid-cli` with `PUPPETEER_EXECUTABLE_PATH` pointed at the installed Chrome, since the default bundled-Chromium download path doesn't work in this sandboxed environment) - genuine syntax validation, not just eyeballing, matching this project's established "verify with the real tool" standard (e.g. Phase 7's `nginx -t`). Independently corroborated by visual confirmation in the IDE's own Markdown/Mermaid preview.
+  - Both `docs/sequence/*.md` files' diagram *content* (not just syntax) cross-checked against the actual code paths and found accurate, including the idempotent-replay variant and the DB-outage-mid-consumption variant.
+  - All 4 per-service/router READMEs read in full and cross-checked against Phase 15's findings - all accurate; the router README's line "This behavior is verified explicitly in Phase 15's end-to-end walkthrough" is now literally true (16/16 passed, 0 failures, live).
+  - **One stale claim found and fixed**: the top-level README's "Cloud deployment (optional)" section stated Terraform was "**not yet implemented**," but PLAN.md's Phase 14 completed it (11 real `.tf` files, `fmt`/`init`/`validate` all passing) - corrected to accurately describe it as implemented-but-not-deployed (`plan`/`apply` deliberately not run), matching what `infrastructure/terraform/README.md` itself already said.
+  - Walkthrough timing: a careful top-to-bottom read of the top-level README (pitch → architecture diagram → 60-Second Demo with real confirmed numbers → Running It → Design Decisions pointer → Documentation Map) takes roughly 3-4 minutes, under the 5-minute bar - consistent with Phase 13's own framing of this requirement as "navigate," not literally execute a full `make demo` build (which takes longer than 5 minutes on this project's own documented memory-constrained hardware and was never the claim being made).
+
+## Phase 17 — Flagship-repo documentation pass (complete)
+
+- [x] Review the ReadMe, Architecture documents, Design docs, sequence docs, API specs, Event Schema Docs. This repo is going to be used as flagship repo for my profile - for recruiters, for technologists, for technology leaders, for tech hiring people - so the content should stand out, make this a standout repo, approach and solution. Make amendments in those docs as needed to make them just BRILLIANT.
+- [x] Top section of top-level ReadMe should be the flagship / elevator pitch that just stands out as TOP NOTCH if any of the audience above reads it within 20 seconds read.
+
+Reviewed every document category named above (all already re-read cover-to-cover in Phase 16 for
+technical accuracy, then re-assessed here specifically for impact/polish):
+
+- **Top-level README** - rewritten opening: a badge row (Java 17, Spring Boot 4, Resilience4j,
+  Kafka SASL_PLAIN, Docker Compose, Terraform/Fargate - static/informational badges, nothing tied to
+  a CI service that could go stale or misreport), a bolded one-line hook anchored on SPEC.md's actual
+  99.999%-availability framing, a tightened "what it is" paragraph, and a new "the proof, not just
+  the pitch" paragraph surfacing the two-real-bugs-found-and-fixed story right at the top - this is
+  the single most differentiating fact in the whole repo (most portfolio demos claim their resiliency
+  patterns work; this one was pushed hard enough, live, to catch two that silently didn't, and shows
+  the fix) and it was previously buried three sections down. Also fixed a small internal
+  inconsistency this rewrite surfaced: the 60-Second Demo section said "(see below)" for the bug
+  details with nothing actually below it - now points directly at
+  `docs/test-reports/phase-15-verification.html`.
+- **`docs/architecture/Context.md`** - opening paragraph rewritten to frame the whole document
+  around one idea (every architectural choice exists to make a resiliency pattern independently
+  breakable-on-purpose and independently provable), with a direct pointer to the Phase 15 evidence.
+- **ADRs, sequence docs, API specs, event schema** - read again with an eye for polish, deliberately
+  **left unchanged**. These already carry the strongest signal available to the stated audience
+  (technologists, tech leads, hiring engineers): rigor and honesty, not marketing prose. The ADR
+  template itself (Status/Context/Decision/Rationale/**Options Considered**/Consequences, with real
+  rejected alternatives and disclosed tradeoffs argued through) already reads as senior-level judgment
+  to anyone who opens one - rewriting that into punchier copy would trade credibility for style with
+  exactly the readers most worth impressing. Same reasoning for the OpenAPI specs and JSON Schema:
+  contracts should stay precise and neutral, not "sell." SPEC.md and CLAUDE.md were left alone too -
+  a spec of record and a standards file aren't the flagship-pitch surface; the README is.

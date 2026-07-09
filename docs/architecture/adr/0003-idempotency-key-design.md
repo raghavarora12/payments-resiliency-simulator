@@ -74,7 +74,13 @@ SPEC.md's no-auth scope - but it's worth naming explicitly rather than leaving i
 ## Consequences
 
 - A payment's idempotent replay is safe from either entry point (merchant-api's own retry logic, or
-  a completely fresh client retry hitting merchant-api again), not just one.
+  a completely fresh client retry hitting merchant-api again), not just one. Phase 15 found that
+  merchant-api's own `@Retry` around the authorizer call had been silently inert since Phase 4 (a
+  missing `aspectjweaver` dependency, see ADR-0002's Consequences) - meaning the "internal retry
+  replays into the authorizer directly" scenario this ADR's Rationale describes was, until that fix,
+  theoretical rather than an exercised path. It is now real: retries genuinely happen, making the
+  authorizer's own idempotent check-before-process the thing actually protecting against a
+  duplicate mock-auth-network call during a retry storm, not just a defense-in-depth line on paper.
 - Two places to keep the idempotency semantics ("same key, same payload → cached; different payload
   → conflict") consistent, since it's implemented twice rather than in one shared component -
   acceptable here since the two layers use different storage technologies (Redis vs Postgres) and

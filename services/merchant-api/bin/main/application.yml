@@ -35,6 +35,13 @@ spring:
 server:
   port: ${SERVER_PORT:8081}
 
+logging:
+  pattern:
+    # Surfaces CorrelationIdFilter's MDC value on every log line (not just ones that manually
+    # interpolate it) - the ":-" default keeps startup-time lines (logged before any request, so
+    # MDC is empty) readable instead of printing a blank bracket pair.
+    level: "%5p [correlationId=%X{correlationId:-}]"
+
 management:
   endpoints:
     web:

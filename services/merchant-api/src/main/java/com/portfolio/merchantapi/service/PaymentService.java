@@ -8,6 +8,8 @@ import com.portfolio.merchantapi.model.PaymentResponse;
 import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
 import java.util.Optional;
 import java.util.function.Supplier;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -19,6 +21,8 @@ import org.springframework.stereotype.Service;
  */
 @Service
 public class PaymentService {
+
+  private static final Logger log = LoggerFactory.getLogger(PaymentService.class);
 
   private final IdempotencyService idempotencyService;
   private final AuthorizerClient authorizerClient;
@@ -37,6 +41,8 @@ public class PaymentService {
       PaymentRequest request, String requestId, String correlationId) {
     Optional<PaymentResponse> replay = idempotencyService.checkForReplay(requestId, request);
     if (replay.isPresent()) {
+      log.info(
+          "Replaying cached result for requestId={} correlationId={}", requestId, correlationId);
       return replay.get();
     }
 
@@ -53,6 +59,12 @@ public class PaymentService {
             authorizeResponse.timestamp(),
             correlationId);
     idempotencyService.store(requestId, request, response);
+    log.info(
+        "Processed payment requestId={} correlationId={} region={} status={}",
+        requestId,
+        correlationId,
+        region,
+        authorizeResponse.result());
     return response;
   }
 
