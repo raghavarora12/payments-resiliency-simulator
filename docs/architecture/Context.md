@@ -7,7 +7,7 @@ idempotency-store reliability - independently demonstrable and independently *br
 production system (see the root [SPEC.md](../../SPEC.md)); all seven patterns were live-verified
 against the running stack in [PLAN.md](../../PLAN.md)'s Phase 15, including two real bugs this
 project's own verification pass caught and fixed - see
-[docs/test-reports/](../test-reports/phase-15-verification.html) for the evidence.
+[docs/test-reports/](../test-reports/final-verification.html) for the evidence.
 
 ## C4: System context
 
